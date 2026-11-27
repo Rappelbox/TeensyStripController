@@ -6,6 +6,12 @@ Firmware for a Teensy 3.1, 3.2 or 4.0 to control WS2811/WS2812 based ledstrips. 
 ![Teensy 3.1 with OctoWS2811 adaptor](http://www.pjrc.com/store/octo28_adaptor_6.jpg)
 
 
+## Windows app: Teensy Strip Studio
+
+[Teensy Strip Studio 0.1.1](windows/StripStudio/) controls LED matrices and strips over USB with the Teensy 4.0 firmware 1.5 in this repository. On Windows 10 or 11, run `windows\\StripStudio\\Start.cmd` from a writable checkout. The app supports offline preview, wiring tests, text, images and animated GIFs. See the [English quick start (PDF)](windows/StripStudio/Quick_Start_EN.pdf).
+
+To contribute, edit `windows/StripStudio/StripStudio.cs`. Delete the locally generated versioned EXE before rerunning `Start.cmd` to rebuild. Pull requests are welcome. Please describe how you tested your change and, for hardware tests, include the panel layout and firmware version.
+
 Hardware
 --------
 This code has been designed for Teensy 3.1, 3.2. or Teensy 4.0 For easy installation of the ledstrips is is highly recommended to get a OctoWS2811 adaptor board as well.
