@@ -48,22 +48,23 @@
     pin 3 - Do not use as PWM.  Normal use is ok.
      
 */
-#include "arduino.h"
 #include "OctoWS2811Ext.h" //A slightly hacked version of the OctoWS2811 lib which allows for dynamic setting of the number of leds is used.
+
+
 
 //Definiton of Major and Minor part of the firmware version. This value can be received using the V command.
 //If something is changed in the code the number should be increased.
 #define FirmwareVersionMajor 1
-#define FirmwareVersionMinor 4
+#define FirmwareVersionMinor 5
 
 //For Teensy 4.0 you can define the nuber of ouput Pins - 8 should be good (for 3.1/3.2 this is only used for calculation and schould not changed)
-const int numPins = 8;
+const int numPins = 10;
 //for tesnsy 4.0 you can change the standard port (schould not be done) - Not used for 3.1/3.2
-byte pinList[numPins] = {2, 14, 7, 8, 6, 20, 21, 5};
+byte pinList[numPins] = {2, 14, 7, 8, 6, 20, 21, 5, 9, 10};
 
 //Defines the max number of leds which is allowed per ledstrip.
 //This number is fine for Teensy 3.2, 3.1. For newer Teensy versions (they dont exists yet) it might be possible to increase this number.
-#define MaxLedsPerStrip 1100
+#define MaxLedsPerStrip 512
 
 //Defines the Pinnumber to which the built in led of the Teensy is connected.
 //For Teensy 3.2, 3.1 this is pin 13, if you use a newer Teensy version (not available at the time of writing) you might need to change this number.
@@ -85,17 +86,16 @@ elapsedMillis BlinkModeTimeoutTimer;
 const int config = WS2811_RGB | WS2811_800kHz; //Dont change the color order (even if your strip are GRB). DOF takes care of this issue (see config of ledstrip toy)
 
 #if defined(__IMXRT1062__)
-  OctoWS2811Ext leds(MaxLedsPerStrip, displayMemory, drawingMemory, config, numPins, pinList);
+  OctoWS2811 leds(MaxLedsPerStrip, displayMemory, drawingMemory, config, numPins, pinList);
 #else
-  OctoWS2811Ext leds(MaxLedsPerStrip, displayMemory, drawingMemory, config);
+  OctoWS2811 leds(MaxLedsPerStrip, displayMemory, drawingMemory, config);
 #endif
 
-word configuredStripLength=448;
+word configuredStripLength=MaxLedsPerStrip-1;
 
 //Setup of the system. Is called once on startup.
 void setup() {
-  Serial.begin(9600); // This has no effect. USB bitrate (12MB) will be used anyway.
-
+  Serial.begin(11520); // This has no effect. USB bitrate (12MB) will be used anyway.
   //Initialize the lib for the leds
   leds.setStripLength(configuredStripLength);
   leds.begin();
@@ -243,7 +243,7 @@ void Fill() {
 
   int ColorData=ReceiveColorData();
 
-   if( firstLed<=configuredStripLength*8 && numberOfLeds>0 && firstLed+numberOfLeds-1<=configuredStripLength*8 ) {
+   if( firstLed<=configuredStripLength*numPins && numberOfLeds>0 && firstLed+numberOfLeds-1<=configuredStripLength*numPins ) {
        word endLedNr=firstLed+numberOfLeds;
        for(word ledNr=firstLed; ledNr<endLedNr;ledNr++) {
          leds.setPixel(ledNr,ColorData);
@@ -264,7 +264,7 @@ void ReceiveData() {
 
   word numberOfLeds=ReceiveWord();
 
-  if( firstLed<=configuredStripLength*8 && numberOfLeds>0 && firstLed+numberOfLeds-1<=configuredStripLength*8 ) {
+  if( firstLed<=configuredStripLength*numPins && numberOfLeds>0 && firstLed+numberOfLeds-1<=configuredStripLength*numPins ) {
     //FirstLedNr and numberOfLeds are valid. 
     //Receive and set color data
     
@@ -299,7 +299,7 @@ void SetLedStripLength() {
 
 //Clears the data for all configured leds
 void  ClearAllLedData() {
-  for(word ledNr=0;ledNr<configuredStripLength*8;ledNr++) {
+  for(word ledNr=0;ledNr<configuredStripLength*numPins;ledNr++) {
     leds.setPixel(ledNr,0);
   }
   Ack();
@@ -357,17 +357,6 @@ word ReceiveWord() {
   return wordValue;
 }
 
-// Colors for testing - assumes WS2812 color order of G, R, B
-/*
-#define RED    0x00FF00
-#define GREEN  0xFF0000
-#define BLUE   0x0000FF
-#define YELLOW 0xFFFF00
-#define PINK   0x10FF88
-#define ORANGE 0x45FF00
-#define WHITE  0xFFFFFF
-#define BLACK  0x000000
-*/
 
 // Less intense colors for testing - assumes WS2812 color order of G, R, B
 #define RED    0x001600
@@ -381,30 +370,82 @@ word ReceiveWord() {
 
 
 void Test() {
-  int microsec = 250000;  // change color every 1/4 second
-
-  ColorWipe(RED, microsec);
-  ColorWipe(GREEN, microsec);
-  ColorWipe(BLUE, microsec);
-  ColorWipe(YELLOW, microsec);
-  ColorWipe(PINK, microsec);
-  ColorWipe(ORANGE, microsec);
-  ColorWipe(WHITE, microsec);
-  ColorWipe(BLACK, microsec);
+  int microsec = 1; // configuredStripLength ;  // change them every 1/4 second
+  //ColorWipeSequential();
+  ColorWipe(RED);
+  ColorWipe(GREEN);
+  ColorWipe(BLUE);
+  //ColorWipe(YELLOW);
+  //ColorWipe(PINK);
+  //ColorWipe(ORANGE);
+  ColorWipe(WHITE);
+  ColorWipe(BLACK);
+  
 }
 
-void ColorWipe(int color, int wait)
-{   
-  for (int i=0; i < leds.numPixels(); i++) {
-    leds.setPixel(i, color);
+
+
+void ColorWipe(int color) {
+    int pixelwidth = 5;
+    int fps = 60;
+    int duration = 10000; // 3 Sekunden pro Farbe
+    int totalFrames = fps * (duration / 1000); // Gesamtzahl der Frames
+    int steps = configuredStripLength - pixelwidth;  
+    float accelerationFactor = 5.0; // Anpassbare Beschleunigung
+
+    int lastStartPos = -1; // Letzte Startposition des leuchtenden Blocks
+
+    for (int frame = 0; frame < totalFrames; frame++) {
+        // Adaptive Geschwindigkeit (exponentielle Beschleunigung)
+        float progress = float(frame) / totalFrames;
+        int startPos = int(pow(progress, accelerationFactor) * steps); 
+
+        if (startPos == lastStartPos) continue; // Verhindert unnötige Wiederholungen
+        
+        lastStartPos = startPos; // Speichert die aktuelle Position
+
+        // Alle 8 Strips gleichzeitig steuern
+        for (int k = 0; k < numPins; k++) {
+            // Erst alle LEDs auf Schwarz setzen (Löscht vorherige Reste)
+            for (int j = 0; j < configuredStripLength; j++) {
+                leds.setPixel(j + k * configuredStripLength, BLACK);
+            }
+
+            // Nur exakt `pixelwidth` LEDs setzen
+            for (int j = 0; j < pixelwidth; j++) {
+                leds.setPixel(startPos + j + k * configuredStripLength, color);
+            }
+        }
+
+        leds.show();
+        delay(1000 / fps);  // 60 FPS halten
+    }
+}
+
+
+
+
+
+
+
+void ColorWipe2(int color, int duration) {
+  int pixelwidth = 25;
+  int steps = configuredStripLength - pixelwidth;  
+  int wait = 1;  // Berechne die Wartezeit pro Schritt
+
+  for (int i = 0; i < steps; i++) {
+    for (int j = 0; j < pixelwidth; j++) {
+      for (int k = 0; k < 8; k++) {
+        leds.setPixel(i + j + k * configuredStripLength, color);
+      }
+    }
+
+    // Lösche das vorherige Pixel
+    for (int k = 0; k < 8; k++) {
+      leds.setPixel(i  + k * configuredStripLength, BLACK);
+    }
+
+    leds.show();
+    delay(wait);  // Wartezeit basierend auf der Dauer
   }
-
-  // wait before turning on LEDs and also turn on indicator LED
-  delayMicroseconds(100000);
-  digitalWrite(LedPin,1);
-  leds.show();
-
-  // wait for desginated timeout and then turn off indicator LED
-  delayMicroseconds(wait);
-  digitalWrite(LedPin,0);
-}   
+}  
