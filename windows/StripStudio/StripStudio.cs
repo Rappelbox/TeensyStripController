@@ -64,6 +64,7 @@ class Studio:Form {
  DataGridView grid=new DataGridView();ComboBox com=new ComboBox(),target=new ComboBox(),fit=new ComboBox(),motion=new ComboBox();
  NumericUpDown bright=new NumericUpDown(),speed=new NumericUpDown();TextBox words=new TextBox();
  Button conn,apply;Label status=new Label(),rate=new Label();Preview preview=new Preview();
+ EffectCatalog effectCatalog;StudioEffect activeEffect;CheckedListBox effectList=new CheckedListBox();
  Port[] ports;Link link=new Link();string mode="Stopped";Bitmap frame,textBitmap;Image media;int[] delays;int period,activeFrame=-1;
  string medium="";Color ink=Color.White;Stopwatch clock=new Stopwatch(),fps=new Stopwatch(),schedule=Stopwatch.StartNew();
  long due;int frames;int stride,lastPort;byte[] packet;string selected;Port[] group;int[][] offsets;bool changing;
@@ -101,13 +102,24 @@ class Studio:Form {
  void Choices(string name,params string[] values){var c=new DataGridViewComboBoxColumn{Name=name,DataPropertyName=name,HeaderText=name};c.Items.AddRange(values);grid.Columns.Add(c);}
  void Field(string name,bool read){grid.Columns.Add(new DataGridViewTextBoxColumn{Name=name,HeaderText=name,DataPropertyName=name,ReadOnly=read});}
  public Studio(){
-  Text="GGS | Teensy Strip Studio 0.1.1";Width=1190;Height=690;MinimumSize=new Size(850,580);Font=new Font("Segoe UI",9);
+  Text="GGS | Teensy Strip Studio 0.2.0";Width=1190;Height=690;MinimumSize=new Size(850,580);Font=new Font("Segoe UI",9);
   var outer=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=3,ColumnCount=1};Controls.Add(outer);
   outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));outer.RowStyles.Add(new RowStyle(SizeType.Percent,100));outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
   var top=Bar();outer.Controls.Add(top,0,0);LabelAt(top,"USB serial");Combo(top,com,new string[0],95);Btn(top,"Refresh",RefreshPorts);conn=Btn(top,"Connect",Connect);
   Btn(top,"All off",Stop);LabelAt(top,"Brightness %");bright.Minimum=1;bright.Maximum=100;bright.Value=12;bright.Width=52;top.Controls.Add(bright);
   rate.AutoSize=true;rate.Margin=new Padding(12,8,2,3);top.Controls.Add(rate);
   var tabs=new TabControl{Dock=DockStyle.Fill};outer.Controls.Add(tabs,0,1);var playback=new TabPage("Playback & tests");var wiring=new TabPage("Port layout");tabs.TabPages.Add(playback);tabs.TabPages.Add(wiring);
+  var effectsTab=new TabPage("DOF Effects");tabs.TabPages.Add(effectsTab);
+  var ep=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=2};ep.RowStyles.Add(new RowStyle(SizeType.AutoSize));ep.RowStyles.Add(new RowStyle(SizeType.Percent,100));effectsTab.Controls.Add(ep);
+  var effectBar=Bar();ep.Controls.Add(effectBar,0,0);
+  Btn(effectBar,"Play selected",delegate{if(activeEffect==null)throw new InvalidDataException("Choose an effect.");Start("Effect");tabs.SelectedTab=playback;});
+  Btn(effectBar,"Install .effect.xml",InstallEffect);
+  Btn(effectBar,"Export selected",ExportEffect);
+  Btn(effectBar,"Remove custom",RemoveEffect);
+  LabelAt(effectBar,"Built-in DOF-style effects are protected. Imported definitions are data only.");
+  effectList.Dock=DockStyle.Fill;effectList.CheckOnClick=true;ep.Controls.Add(effectList,0,1);
+  effectList.SelectedIndexChanged+=(sender,args)=>{activeEffect=effectList.SelectedItem as StudioEffect;};
+  effectList.ItemCheck+=(sender,args)=>{var a=effectList.Items[args.Index] as StudioEffect;if(a!=null)a.Enabled=args.NewValue==CheckState.Checked;};
   var layout=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=5,ColumnCount=1};playback.Controls.Add(layout);for(int i=0;i<4;i++)layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
   var b=Bar();layout.Controls.Add(b,0,0);LabelAt(b,"Target");Combo(b,target,new string[0],155);target.SelectedIndexChanged+=(s,e)=>{if(!changing)Safe(delegate{Stop();SetTarget();});};LabelAt(b,"Motion");Combo(b,motion,new[]{"Horizontal","Vertical"},92);Btn(b,"Axis test",()=>Start("Axis test"));Btn(b,"Chase",()=>Start("Chase"));Btn(b,"Wave",()=>Start("Wave"));Btn(b,"LED 1 + 2",()=>Start("First LEDs"));Btn(b,"Wiring test",()=>Start("Wiring"));
   var t=Bar();layout.Controls.Add(t,0,1);LabelAt(t,"All ports");Btn(t,"All LEDs",()=>Start("All LEDs"));Btn(t,"RGB cycle",()=>Start("RGB cycle"));Btn(t,"Running test",()=>Start("Running test"));
@@ -120,9 +132,14 @@ class Studio:Form {
   foreach(DataGridViewColumn col in grid.Columns)col.SortMode=DataGridViewColumnSortMode.NotSortable;
   status.Dock=DockStyle.Fill;status.AutoSize=true;status.Padding=new Padding(8);outer.Controls.Add(status,0,2);
   ports=Port.Default();string notice="Offline preview";try{if(File.Exists(ProfilePath)){var saved=Read(ProfilePath);Validate(saved);ports=saved;}}catch(Exception e){notice="Default layout loaded: "+e.Message;}
+  effectCatalog=new EffectCatalog(AppDomain.CurrentDomain.BaseDirectory);RefreshEffects();
   Bind();RefreshPorts();status.Text=notice;timeBeginPeriod(1);Application.Idle+=OnIdle;
   FormClosing+=(s,e)=>{Application.Idle-=OnIdle;try{Disconnect();}catch{}finally{timeEndPeriod(1);if(media!=null)media.Dispose();}};
  }
+ void RefreshEffects(){effectList.Items.Clear();foreach(var item in effectCatalog.Items)effectList.Items.Add(item,item.Enabled);effectList.DisplayMember="Name";if(effectList.Items.Count>0)effectList.SelectedIndex=0;}
+ void InstallEffect(){using(var d=new OpenFileDialog{Filter="Effect definition|*.effect.xml"})if(d.ShowDialog()==DialogResult.OK){effectCatalog.Import(d.FileName);RefreshEffects();status.Text="Effect installed.";}}
+ void ExportEffect(){if(activeEffect==null)throw new InvalidDataException("Select an effect.");using(var d=new SaveFileDialog{Filter="Effect definition|*.effect.xml",FileName=activeEffect.Id+".effect.xml"})if(d.ShowDialog()==DialogResult.OK){effectCatalog.Export(activeEffect,d.FileName);status.Text="Effect exported.";}}
+ void RemoveEffect(){if(activeEffect==null)throw new InvalidDataException("Select an effect.");if(mode=="Effect")Stop();effectCatalog.Remove(activeEffect);RefreshEffects();status.Text="Custom effect removed.";}
  void RefreshPorts(){string old=com.Text;com.Items.Clear();com.Items.AddRange(SerialPort.GetPortNames().OrderBy(n=>n).ToArray());if(com.Items.Count>0)com.SelectedIndex=Math.Max(0,com.Items.IndexOf(old));}
  void Bind(){changing=true;grid.DataSource=ports.Select(p=>Clone(p)).ToList();target.Items.Clear();target.Items.AddRange(ports.Where(p=>p.Mode!="Off").Select(p=>p.Target).Distinct().ToArray());target.SelectedIndex=0;changing=false;SetTarget();}
  static Port Clone(Port a){return new Port{Number=a.Number,Mode=a.Mode,Count=a.Count,Order=a.Order,Target=a.Target,Width=a.Width,Height=a.Height,X=a.X,Y=a.Y,Start=a.Start,Scan=a.Scan,Zigzag=a.Zigzag};}
@@ -143,6 +160,7 @@ class Studio:Form {
  void Start(string next){
   if(next.Contains("text")||next=="Media")Check(group[0].Mode=="Matrix","Select a matrix target for text, images or GIFs.");
   if(next.Contains("text")){Check(frame.Height==8||frame.Height==16,"Text requires an 8- or 16-pixel-high matrix.");Check(words.Text.Length>0,"Enter some text.");MakeText();}
+  if(next=="Effect")Check(activeEffect!=null&&activeEffect.Enabled&&(!activeEffect.MatrixOnly||group[0].Mode=="Matrix"),"Select an enabled compatible effect.");
   mode=next;clock.Restart();fps.Restart();frames=0;due=0;activeFrame=-1;status.Text=(link.Online?"USB output":"Offline preview")+" | "+(next=="Media"?medium:next=="First LEDs"?"LED 1 = white, LED 2 = blue on each panel":next);}
  void MakeText(){if(textBitmap!=null)textBitmap.Dispose();using(var f=new Font("Consolas",frame.Height,FontStyle.Bold,GraphicsUnit.Pixel)){
   var flags=TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.SingleLine;
@@ -162,7 +180,8 @@ class Studio:Form {
  static Color RGB(long t){return primaries[(int)((t/800)%3)];}
  int[] pixels;
  void Render(){long ms=clock.ElapsedMilliseconds;bool all=mode=="All LEDs"||mode=="RGB cycle"||mode=="Running test";bool wired=mode=="Wiring"||mode=="Running test";
-  using(var g=Graphics.FromImage(frame)){g.Clear(Color.Black);
+  if(mode=="Effect")StudioEffectRenderer.Draw(frame,activeEffect,ms,motion.Enabled && motion.Text=="Vertical");
+  else using(var g=Graphics.FromImage(frame)){g.Clear(Color.Black);
    if(mode=="Media")DrawMedia(g,ms);
    else if(mode.Contains("text")){int x=mode=="Still text"?0:frame.Width-(int)((ms*(int)speed.Value/1000)%(frame.Width+textBitmap.Width));g.DrawImageUnscaled(textBitmap,x,0);}
    else if(all&&!wired)g.Clear(mode=="All LEDs"?Color.White:RGB(ms));
