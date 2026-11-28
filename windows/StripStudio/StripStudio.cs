@@ -112,7 +112,7 @@ class Studio:Form {
   var effectsTab=new TabPage("DOF Effects");tabs.TabPages.Add(effectsTab);
   var ep=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=2};ep.RowStyles.Add(new RowStyle(SizeType.AutoSize));ep.RowStyles.Add(new RowStyle(SizeType.Percent,100));effectsTab.Controls.Add(ep);
   var effectBar=Bar();ep.Controls.Add(effectBar,0,0);
-  Btn(effectBar,"Play selected",delegate{if(activeEffect==null)throw new InvalidDataException("Choose an effect.");Start("Effect");tabs.SelectedTab=playback;});
+  Btn(effectBar,"Play selected",delegate{if(activeEffect==null)throw new InvalidDataException("Choose an effect.");Start("Effect");});
   Btn(effectBar,"Install .effect.xml",InstallEffect);
   Btn(effectBar,"Export selected",ExportEffect);
   Btn(effectBar,"Remove custom",RemoveEffect);
