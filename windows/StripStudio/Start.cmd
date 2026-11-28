@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-if exist "StripStudio-0.1.1.exe" goto run
+if exist "StripStudio-0.2.0.exe" goto run
 set "compiler=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if not exist "%compiler%" set "compiler=%SystemRoot%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
 if not exist "%compiler%" (
@@ -11,10 +11,10 @@ if not exist "%compiler%" (
 )
 "%compiler%" /nologo /target:winexe /optimize+ /platform:anycpu /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /out:StripStudio.build.exe StripStudio.cs
 if errorlevel 1 goto failed
-move /y StripStudio.build.exe StripStudio-0.1.1.exe >nul
+move /y StripStudio.build.exe StripStudio-0.2.0.exe >nul
 if errorlevel 1 goto failed
 :run
-start "" "%~dp0StripStudio-0.1.1.exe"
+start "" "%~dp0StripStudio-0.2.0.exe"
 exit /b 0
 :failed
 echo Build failed. Extract the ZIP to a writable folder and retry.
