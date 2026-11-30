@@ -401,7 +401,7 @@ public sealed class CabinetDesigner : Form {
   if(tester!=null)StopHardwareTest();
   if(MessageBox.Show(this,"Connect exclusively to "+comPort.Text.Trim().ToUpperInvariant()+
     " and run a low-brightness moving-pixel test on physical port "+(selected+1)+"?\n"+
-    "Close DOF and disconnect Strip Studio from this COM port first.","LED hardware test",
+    "Strip Studio will automatically release and restore its own connection. Close external DOF or other software using the port.","LED hardware test",
     MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
   var p=ports[selected];
   int stride=Math.Max(1,ports.Max(x=>x.Count));
