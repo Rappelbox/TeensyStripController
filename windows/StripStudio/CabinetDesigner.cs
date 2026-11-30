@@ -93,6 +93,7 @@ public sealed class CabinetDesigner : Form {
   AddButton(bar,"Export / merge cabinet.xml",ExportXml);
   AddButton(bar,"Save Strip Studio profile",ExportStudioProfile);
   AddButton(bar,"Test selected LEDs",StartHardwareTest);
+  AddButton(bar,"Test RGB order",delegate{StartHardwareTest(true);});
   AddButton(bar,"Stop LED test",StopHardwareTest);
   AddButton(bar,"Validate",delegate{ApplyInputs();ValidateAll();MessageBox.Show(this,"Configuration valid. Save or merge your DOF cabinet.xml.","Validation");});
   FormClosing+=(s,e)=>{StopHardwareTest();cabinet.ClearCustomImage();};
@@ -352,7 +353,8 @@ public sealed class CabinetDesigner : Form {
    }
   }
  }
- void StartHardwareTest(){
+ void StartHardwareTest(){StartHardwareTest(false);}
+ void StartHardwareTest(bool rgbTest){
   ApplyInputs();ValidateAll();
   if(ports[selected].Count<=0)throw new InvalidDataException("Enable this port and set an LED count first.");
   if(tester!=null)StopHardwareTest();
@@ -364,7 +366,7 @@ public sealed class CabinetDesigner : Form {
   int stride=Math.Max(1,ports.Max(x=>x.Count));
   tester=new CabinetHardwareTest(comPort.Text.Trim().ToUpperInvariant(),selected,stride,p.Count,p.Order,
                                   selected==5?p.RingCount:0,selected==5&&!p.ParallelRings,
-                                  p.RingLeft,p.RingRight);
+                                  p.RingLeft,p.RingRight,rgbTest);
   try{tester.Start();}catch{tester.Dispose();tester=null;throw;}
  }
  void StopHardwareTest(){if(tester!=null){try{tester.Dispose();}finally{tester=null;}}}
