@@ -279,7 +279,8 @@ public sealed class CabinetDesigner : Form {
   int n=ports.Take(3).Count(p=>p.Count>0);
   int total=ports.Take(3).Sum(p=>p.Count);
   int widthAll=ports.Take(3).Where(p=>p.Count>0).Sum(p=>p.Width);
-  int heightAll=ports.Take(3).FirstOrDefault(p=>p.Count>0)==null?0:ports.First(p=>p.Count>0).Height;
+  var firstActive=ports.Take(3).FirstOrDefault(p=>p.Count>0);
+  int heightAll=firstActive==null?0:firstActive.Height;
   var parts=new List<string>();
   int start=1;
   for(int i=0;i<3;i++){
@@ -355,6 +356,8 @@ public sealed class CabinetDesigner : Form {
   foreach(XmlNode n in parent.ChildNodes){var e=n as XmlElement;if(e!=null&&e.LocalName==type){var child=e.ChildNodes.Cast<XmlNode>().OfType<XmlElement>().FirstOrDefault(c=>c.LocalName=="Name");if(child!=null&&child.InnerText==name)return e;}}
   return null;
  }
+ // DOF's 1-based LED number equals 1 plus the lengths of ALL preceding ports.
+ int PortStart(int index){int n=1;for(int i=0;i<index;i++)n+=ports[i].Count;return n;}
  XmlDocument Generate(){
   var d=new XmlDocument();d.PreserveWhitespace=true;
   if(source!=null)d.LoadXml(source.OuterXml);
@@ -377,7 +380,8 @@ public sealed class CabinetDesigner : Form {
   Put(d,controller,"Name",selectedController);
   Put(d,controller,"ComPortName",comPort.Text.Trim().ToUpperInvariant());
   Put(d,controller,"ComPortBaudRate","115200");
-  int stride=Math.Max(1,ports.Max(p=>p.Count));
+  // DOF's source buffer is packed sequentially by configured LED counts, not by
+  // the Teensy firmware's fixed 512-pixel target stride.
   for(int i=0;i<10;i++)Put(d,controller,"NumberOfLedsStrip"+(i+1),ports[i].Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
   for(int i=0;i<10;i++){
    // Backbox and Undercab are intentionally TWO separate DOF LedStrip toys on physical ports 7 and 8.
@@ -393,19 +397,30 @@ public sealed class CabinetDesigner : Form {
     if(item.LocalName=="LedStrip"&&nm!=null&&owner!=null&&owner.InnerText==selectedController&&importedToyNames[i].Contains(nm.InnerText))toys.RemoveChild(item);
    }
    var p=ports[i];if(p.Count==0)continue;
+   if(i<3){
+    // All matrix output ports form ONE DOF LedStrip, never 3 independent toys.
+    // 96x16 => one 1536-LED toy; DOF splits its buffer as 512/512/512.
+    if(i>0)continue;
+    if(importedToyNames.Take(3).Any(names=>names.Count>1))
+     throw new InvalidDataException("Complex existing matrix LED toy subdivisions require manual reconciliation.");
+    int mw=ports.Take(3).Where(x=>x.Count>0).Sum(x=>x.Width);
+    AddToy(d,toys,1,"Matrix "+mw+"x"+ports[0].Height,mw,ports[0].Height,
+      p.Arrangement,p.Order,PortStart(0),importedToyNames[0].FirstOrDefault());
+    continue;
+   }
    if(i!=5&&importedToyNames[i].Count>1)
     throw new InvalidDataException("Port "+(i+1)+" has multiple pre-existing LED toys. Importing complex subdivisions requires explicit manual reconciliation; no existing toy was deleted.");
    if(i==5){
     // One mirrored toy in parallel; two non-overlapping toys in serial.
     AddToy(d,toys,6,"Speaker rings"+(p.ParallelRings?" parallel":" left"),p.RingCount,1,
-       p.RingLeft=="Reverse"?"RightLeftTopDown":"LeftRightTopDown",p.Order,5*stride+1,
+       p.RingLeft=="Reverse"?"RightLeftTopDown":"LeftRightTopDown",p.Order,PortStart(5),
        importedToyNames[5].FirstOrDefault(n=>n.IndexOf("right",StringComparison.OrdinalIgnoreCase)<0));
     if(!p.ParallelRings)
      AddToy(d,toys,6,"Speaker rings right",p.RingCount,1,
-       p.RingRight=="Reverse"?"RightLeftTopDown":"LeftRightTopDown",p.Order,5*stride+p.RingCount+1,
+       p.RingRight=="Reverse"?"RightLeftTopDown":"LeftRightTopDown",p.Order,PortStart(5)+p.RingCount,
        importedToyNames[5].FirstOrDefault(n=>n.IndexOf("right",StringComparison.OrdinalIgnoreCase)>=0));
    }else{
-    AddToy(d,toys,i+1,Names[i],p.Width,p.Height,p.Arrangement,p.Order,i*stride+1,
+    AddToy(d,toys,i+1,Names[i],p.Width,p.Height,p.Arrangement,p.Order,PortStart(i),
         importedToyNames[i].FirstOrDefault());
    }
   }
