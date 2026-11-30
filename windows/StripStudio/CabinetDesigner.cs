@@ -455,7 +455,7 @@ public sealed class CabinetDesigner : Form {
   var collection=source.DocumentElement.SelectSingleNode("*[local-name()='OutputControllers']") as XmlElement;
   var controller=collection==null?null:FindNamed(collection,"TeensyStripController",selectedController);
   // RequiredChild is not used to mutate the source here: the parent output collection exists for valid DOF configuration.
-  if(controller==null){LoadInputs();return;}
+  if(controller==null){DetectMatrixPreset();LoadInputs();return;}
   foreach(XmlNode n in controller.ChildNodes){
    if(n.LocalName=="ComPortName")comPort.Text=n.InnerText;
    if(n.LocalName.StartsWith("NumberOfLedsStrip")){
@@ -465,24 +465,50 @@ public sealed class CabinetDesigner : Form {
    }
   }
   int stride=Math.Max(1,ports.Max(p=>p.Count));
+  int matrixTotal=ports.Take(3).Sum(p=>p.Count);
+  bool foundMatrixToy=false;
   var toys=source.DocumentElement.SelectNodes("*[local-name()='Toys']/*[local-name()='LedStrip']");
   foreach(XmlNode toy in toys){
    var owner=toy.SelectSingleNode("*[local-name()='OutputControllerName']");
    if(owner==null||owner.InnerText!=selectedController)continue;
    var start=toy.SelectSingleNode("*[local-name()='FirstLedNumber']");
    int first;if(start==null||!int.TryParse(start.InnerText,out first)||first<1)continue;
-   int index=(first-1)/stride;if(index<0||index>=10)continue;
-   var name=toy.SelectSingleNode("*[local-name()='Name']");
-   if(name!=null)importedToyNames[index].Add(name.InnerText);
    int w=0,h=0;
    var nx=toy.SelectSingleNode("*[local-name()='Width']");
    var ny=toy.SelectSingleNode("*[local-name()='Height']");
    if(nx!=null)int.TryParse(nx.InnerText,out w);if(ny!=null)int.TryParse(ny.InnerText,out h);
+   var name=toy.SelectSingleNode("*[local-name()='Name']");
+   var rgb=toy.SelectSingleNode("*[local-name()='ColorOrder']");
+   var dir=toy.SelectSingleNode("*[local-name()='LedStripArrangement']");
+   if(first==1&&matrixTotal>0&&w*h==matrixTotal&&h>0){
+    // One logical DOF matrix toy may span three Teensy ports, e.g. 96x16=1536.
+    foundMatrixToy=true;
+    if(name!=null)importedToyNames[0].Add(name.InnerText);
+    for(int k=0;k<3;k++){
+     if(ports[k].Count==0)continue;
+     if(ports[k].Count%h!=0)
+      throw new InvalidDataException("Imported combined matrix height does not divide the port "+(k+1)+" LED count.");
+     ports[k].Height=h;ports[k].Width=ports[k].Count/h;
+     if(rgb!=null&&Orders.Contains(rgb.InnerText))ports[k].Order=rgb.InnerText;
+     if(dir!=null&&Arrangements.Contains(dir.InnerText))ports[k].Arrangement=dir.InnerText;
+    }
+    continue;
+   }
+   int index=-1;
+   for(int k=0;k<10;k++)
+    if(ports[k].Count>0&&first>=PortStart(k)&&first<PortStart(k)+ports[k].Count){index=k;break;}
+   if(index<0){
+    // Migration fallback for files written by earlier GGS builds with
+    // fixed-stride FirstLedNumber values instead of DOF's packed offsets.
+    int candidate=(first-1)/stride;
+    if(candidate>=0&&candidate<10&&ports[candidate].Count>0&&first==candidate*stride+1)
+     index=candidate;
+   }
+   if(index<0)continue;
+   if(name!=null)importedToyNames[index].Add(name.InnerText);
    var p=ports[index];
    if(index<3&&w>0&&h>0){p.Width=w;p.Height=h;}
-   var rgb=toy.SelectSingleNode("*[local-name()='ColorOrder']");
    if(rgb!=null&&Orders.Contains(rgb.InnerText))p.Order=rgb.InnerText;
-   var dir=toy.SelectSingleNode("*[local-name()='LedStripArrangement']");
    if(dir!=null&&Arrangements.Contains(dir.InnerText))p.Arrangement=dir.InnerText;
    if(index==5){
     p.RingCount=Math.Max(1,w*h);
@@ -492,11 +518,19 @@ public sealed class CabinetDesigner : Form {
     else p.RingLeft=ringDirection;
    }
   }
+  if(!foundMatrixToy&&matrixTotal>0){
+   // Infer a workable panel geometry where an older XML has controller
+   // LED counts but no single, matching DOF matrix toy.
+   for(int i=0;i<3;i++)if(ports[i].Count>0&&ports[i].Width*ports[i].Height!=ports[i].Count){
+    int h=ports[i].Count%16==0?16:ports[i].Count%8==0?8:1;
+    ports[i].Height=h;ports[i].Width=ports[i].Count/h;
+   }
+  }
   if(importedToyNames[5].Count>1){
    ports[5].ParallelRings=false;
    ports[5].RingCount=ports[5].Count/2;
   }
-  LoadInputs();cabinet.Invalidate();
+  DetectMatrixPreset();LoadInputs();cabinet.Invalidate();
  }
  void ExportXml(){
   ApplyInputs();ValidateAll();
