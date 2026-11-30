@@ -96,3 +96,34 @@ The DOF Config Tool's available labels/effect assignments cannot be changed by c
 6. Confirm the graphic is recognizably a Virtual Pinball cabinet and compare the three styles.
 
 **Status:** source changes only. Windows compilation and physical-device regression checks are still required.
+
+## Cabinet artwork pack — F1 and F3, white and black (2026-11-30)
+
+The Cabinet Configurator now uses `CabinetArtworkView.cs`. Four individually selectable raster themes are supported:
+1. **F1 — White studio**, Dark Metal Blue
+2. **F1 — Black studio**, Dark Metal Blue
+3. **F3 — White studio**, Graphite Amber
+4. **F3 — Black studio**, Graphite Amber
+
+The approved images have three matrix modules side by side at the **upper end of the playfield**, not inside the backbox. Port 7 represents **rear-facing Backbox strips**, not visible to the player. Ports 7 and 8 continue to be separate.
+
+**Artwork distribution:** The four PNG images are provided in the separate `Teensy_Cabinet_Artwork_Pack_F1_F3.zip` asset archive delivered alongside this development update. They are not stored as binary files in the GitHub source branch. Extract directly into the `windows/StripStudio` application folder so these files exist:
+- `Assets/Cabinets/hohlkehle_weiss_F1_Dark_Metal_Blue.png`
+- `Assets/Cabinets/hohlkehle_schwarz_F1_Dark_Metal_Blue.png`
+- `Assets/Cabinets/hohlkehle_weiss_F3_Graphite_Amber.png`
+- `Assets/Cabinets/hohlkehle_schwarz_F3_Graphite_Amber.png`
+
+The 836×941 artwork is rendered aspect-ratio correct; each image has its own click-region map (`CabinetArtworkView.Zones`). Clicking the numbered port callout 1–10 synchronizes the `Select output` dropdown, loads the corresponding properties and **automatically focuses LED count**, or **speaker-ring count for port 6**. Keyboard users can choose the desired port directly from the dropdown.
+
+The active click region is outlined in gold, while mouse-over highlights use cyan. The built-in three technical styles are superseded by these approved artwork themes; custom PNG import remains available. The raster artwork cannot be edited as independent layers; the click targets are separate WinForms hitboxes.
+
+### Artwork regression checks
+1. Place images in the correct folder and delete the previous `StripStudio-0.2.0.exe` before rebuilding.
+2. Select all four artwork themes. Confirm no stretching; image and UI are legible at 100% and 200% Windows scaling.
+3. Click every numbered image callout 1–10; check selected port, focus, scroll and no re-entrant selection loops.
+4. Switch themes with a selected port; selection and port settings must persist.
+5. Check XML import and export remain independent of graphics.
+6. Verify correct port 7/8 labeling and the 3 side-by-side matrix modules.
+7. Launch COM hardware test both from a previously connected main window and from a disconnected state.
+
+**Windows compilation and user hardware verification are still pending.**
