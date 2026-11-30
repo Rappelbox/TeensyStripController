@@ -38,7 +38,7 @@ public sealed class CabinetDesigner : Form {
  readonly Label chosen=new Label(),info=new Label();
  XmlDocument source;
  string sourcePath;
- readonly XmlElement[] importedToys=new XmlElement[10];
+ readonly List<string>[] importedToyNames=Enumerable.Range(0,10).Select(i=>new List<string>()).ToArray();
  string selectedController=ControllerName;
  int selected;
  bool loading;
@@ -221,6 +221,12 @@ public sealed class CabinetDesigner : Form {
       .Where(e=>e.LocalName=="LedStrip"&&e.ChildNodes.Cast<XmlNode>().OfType<XmlElement>()
       .Any(n=>n.LocalName=="Name"&&n.InnerText.StartsWith("GGS Port "+(i+1)+" - ",StringComparison.Ordinal))).ToList();
    foreach(var old in oldManaged)toys.RemoveChild(old);
+   // Explicitly adopted legacy toys are replaced, without modifying unrelated toys.
+   foreach(var item in toys.ChildNodes.Cast<XmlNode>().OfType<XmlElement>().ToList()){
+    var nm=item.ChildNodes.Cast<XmlNode>().OfType<XmlElement>().FirstOrDefault(n=>n.LocalName=="Name");
+    var owner=item.ChildNodes.Cast<XmlNode>().OfType<XmlElement>().FirstOrDefault(n=>n.LocalName=="OutputControllerName");
+    if(item.LocalName=="LedStrip"&&nm!=null&&owner!=null&&owner.InnerText==selectedController&&importedToyNames[i].Contains(nm.InnerText))toys.RemoveChild(item);
+   }
    var p=ports[i];if(p.Count==0)continue;
    if(i==5){
     // One mirrored toy in parallel; two non-overlapping toys in serial.
@@ -235,6 +241,7 @@ public sealed class CabinetDesigner : Form {
   }
   return d;
  }
+
  void OpenXml(){
   using(var dlg=new OpenFileDialog{Filter="DOF cabinet XML|*.xml",Title="Open existing cabinet.xml"}){
    if(dlg.ShowDialog()!=DialogResult.OK)return;
@@ -242,29 +249,69 @@ public sealed class CabinetDesigner : Form {
    if(d.DocumentElement==null||d.DocumentElement.LocalName!="Cabinet")throw new InvalidDataException("Not a cabinet.xml.");
    source=d;sourcePath=dlg.FileName;
    var n=d.DocumentElement.SelectSingleNode("*[local-name()='Name']");if(n!=null)cabName.Text=n.InnerText;
-   var ctrl=d.DocumentElement.SelectSingleNode("*[local-name()='OutputControllers']/*[local-name()='TeensyStripController'][*[local-name()='Name' and text()='"+ControllerName+"']]");
-   if(ctrl!=null){
-    foreach(XmlNode node in ctrl.ChildNodes){
-     if(node.LocalName=="ComPortName")comPort.Text=node.InnerText;
-     if(node.LocalName.StartsWith("NumberOfLedsStrip")){
-      int idx,val;if(int.TryParse(node.LocalName.Substring("NumberOfLedsStrip".Length),out idx)&&idx>=1&&idx<=10&&int.TryParse(node.InnerText,out val))ports[idx-1].Count=Math.Max(0,Math.Min(512,val));
-     }
-    }
-    var toyNodes=d.DocumentElement.SelectNodes("*[local-name()='Toys']/*[local-name()='LedStrip']");
-    foreach(XmlNode toy in toyNodes){
-     var nn=toy.SelectSingleNode("*[local-name()='Name']");if(nn==null)continue;
-     for(int i=0;i<10;i++){
-      if(!nn.InnerText.StartsWith("GGS Port "+(i+1)+" - ",StringComparison.Ordinal))continue;
-      var p=ports[i];int v;var nd=toy.SelectSingleNode("*[local-name()='Width']");if(nd!=null&&int.TryParse(nd.InnerText,out v))p.Width=v;
-      nd=toy.SelectSingleNode("*[local-name()='Height']");if(nd!=null&&int.TryParse(nd.InnerText,out v))p.Height=v;
-      nd=toy.SelectSingleNode("*[local-name()='ColorOrder']");if(nd!=null&&Orders.Contains(nd.InnerText))p.Order=nd.InnerText;
-      nd=toy.SelectSingleNode("*[local-name()='LedStripArrangement']");if(nd!=null&&Arrangements.Contains(nd.InnerText))p.Arrangement=nd.InnerText;
-     }
-    }
-   }
-   LoadInputs();cabinet.Invalidate();
-   MessageBox.Show(this,"Existing cabinet loaded. Other controllers and toys will be retained. Only GGS-named items are managed.","Import");
+   var ct=d.DocumentElement.SelectNodes("*[local-name()='OutputControllers']/*[local-name()='TeensyStripController']");
+   loading=true;
+   try{
+    controllerChoice.Items.Clear();
+    foreach(XmlNode node in ct){var nn=node.SelectSingleNode("*[local-name()='Name']");if(nn!=null&&!String.IsNullOrWhiteSpace(nn.InnerText))controllerChoice.Items.Add(nn.InnerText);}
+    if(controllerChoice.Items.Count==0)controllerChoice.Items.Add(ControllerName);
+    controllerChoice.SelectedIndex=0;
+   }finally{loading=false;}
+   LoadExistingController();
+   MessageBox.Show(this,"Loaded cabinet.xml. You can edit the selected Teensy controller, including existing LED toys. Other controllers and toys are preserved.","Import");
   }
+ }
+ void LoadExistingController(){
+  if(source==null)return;
+  selectedController=controllerChoice.Text;
+  for(int i=0;i<10;i++){ports[i]=new PortConfig();importedToyNames[i].Clear();}
+  ports[0].Width=56;ports[0].Height=8;
+  for(int i=1;i<3;i++){ports[i].Width=32;ports[i].Height=16;}
+  var collection=source.DocumentElement.SelectSingleNode("*[local-name()='OutputControllers']") as XmlElement;
+  var controller=collection==null?null:FindNamed(collection,"TeensyStripController",selectedController);
+  // RequiredChild is not used to mutate the source here: the parent output collection exists for valid DOF configuration.
+  if(controller==null){LoadInputs();return;}
+  foreach(XmlNode n in controller.ChildNodes){
+   if(n.LocalName=="ComPortName")comPort.Text=n.InnerText;
+   if(n.LocalName.StartsWith("NumberOfLedsStrip")){
+    int index,count;
+    if(int.TryParse(n.LocalName.Substring("NumberOfLedsStrip".Length),out index)&&index>=1&&index<=10&&int.TryParse(n.InnerText,out count))
+     ports[index-1].Count=Math.Max(0,Math.Min(512,count));
+   }
+  }
+  int stride=Math.Max(1,ports.Max(p=>p.Count));
+  var toys=source.DocumentElement.SelectNodes("*[local-name()='Toys']/*[local-name()='LedStrip']");
+  foreach(XmlNode toy in toys){
+   var owner=toy.SelectSingleNode("*[local-name()='OutputControllerName']");
+   if(owner==null||owner.InnerText!=selectedController)continue;
+   var start=toy.SelectSingleNode("*[local-name()='FirstLedNumber']");
+   int first;if(start==null||!int.TryParse(start.InnerText,out first)||first<1)continue;
+   int index=(first-1)/stride;if(index<0||index>=10)continue;
+   var name=toy.SelectSingleNode("*[local-name()='Name']");
+   if(name!=null)importedToyNames[index].Add(name.InnerText);
+   int w=0,h=0;
+   var nx=toy.SelectSingleNode("*[local-name()='Width']");
+   var ny=toy.SelectSingleNode("*[local-name()='Height']");
+   if(nx!=null)int.TryParse(nx.InnerText,out w);if(ny!=null)int.TryParse(ny.InnerText,out h);
+   var p=ports[index];
+   if(index<3&&w>0&&h>0){p.Width=w;p.Height=h;}
+   var rgb=toy.SelectSingleNode("*[local-name()='ColorOrder']");
+   if(rgb!=null&&Orders.Contains(rgb.InnerText))p.Order=rgb.InnerText;
+   var dir=toy.SelectSingleNode("*[local-name()='LedStripArrangement']");
+   if(dir!=null&&Arrangements.Contains(dir.InnerText))p.Arrangement=dir.InnerText;
+   if(index==5){
+    p.RingCount=Math.Max(1,w*h);
+    p.ParallelRings=!importedToyNames[index].Any(x=>x.ToLowerInvariant().Contains("right"));
+    string ringDirection=dir!=null&&dir.InnerText.StartsWith("RightLeft")?"Reverse":"Forward";
+    if(name!=null&&name.InnerText.ToLowerInvariant().Contains("right"))p.RingRight=ringDirection;
+    else p.RingLeft=ringDirection;
+   }
+  }
+  if(importedToyNames[5].Count>1){
+   ports[5].ParallelRings=false;
+   ports[5].RingCount=ports[5].Count/2;
+  }
+  LoadInputs();cabinet.Invalidate();
  }
  void ExportXml(){
   ApplyInputs();ValidateAll();
