@@ -65,6 +65,10 @@ class Studio:Form {
  NumericUpDown bright=new NumericUpDown(),speed=new NumericUpDown();TextBox words=new TextBox();
  Button conn,apply;Label status=new Label(),rate=new Label();Preview preview=new Preview();
  EffectCatalog effectCatalog;StudioEffect activeEffect;CheckedListBox effectList=new CheckedListBox();
+ NumericUpDown effectSpeed=new NumericUpDown(),effectDensity=new NumericUpDown(),effectScale=new NumericUpDown();
+ NumericUpDown effectMin=new NumericUpDown(),effectMax=new NumericUpDown();
+ CheckBox effectReverse=new CheckBox();Button effectColor=new Button();
+ bool loadingEffectSettings;
  Port[] ports;Link link=new Link();string mode="Stopped";Bitmap frame,textBitmap;Image media;int[] delays;int period,activeFrame=-1;
  string medium="";Color ink=Color.White;Stopwatch clock=new Stopwatch(),fps=new Stopwatch(),schedule=Stopwatch.StartNew();
  long due;int frames;int stride,lastPort;byte[] packet;string selected;Port[] group;int[][] offsets;bool changing;
@@ -110,7 +114,7 @@ class Studio:Form {
   rate.AutoSize=true;rate.Margin=new Padding(12,8,2,3);top.Controls.Add(rate);
   var tabs=new TabControl{Dock=DockStyle.Fill};outer.Controls.Add(tabs,0,1);var playback=new TabPage("Playback & tests");var wiring=new TabPage("Port layout");tabs.TabPages.Add(playback);tabs.TabPages.Add(wiring);
   var effectsTab=new TabPage("DOF Effects");tabs.TabPages.Add(effectsTab);
-  var ep=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=2};ep.RowStyles.Add(new RowStyle(SizeType.AutoSize));ep.RowStyles.Add(new RowStyle(SizeType.Percent,100));effectsTab.Controls.Add(ep);
+  var ep=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=3};ep.RowStyles.Add(new RowStyle(SizeType.AutoSize));ep.RowStyles.Add(new RowStyle(SizeType.Percent,100));ep.RowStyles.Add(new RowStyle(SizeType.AutoSize));effectsTab.Controls.Add(ep);
   var effectBar=Bar();ep.Controls.Add(effectBar,0,0);
   Btn(effectBar,"Play selected",delegate{if(activeEffect==null)throw new InvalidDataException("Choose an effect.");Start("Effect");});
   Btn(effectBar,"Install .effect.xml",InstallEffect);
@@ -118,7 +122,22 @@ class Studio:Form {
   Btn(effectBar,"Remove custom",RemoveEffect);
   LabelAt(effectBar,"Built-in DOF-style effects are protected. Imported definitions are data only.");
   effectList.Dock=DockStyle.Fill;effectList.CheckOnClick=true;ep.Controls.Add(effectList,0,1);
-  effectList.SelectedIndexChanged+=(sender,args)=>{activeEffect=effectList.SelectedItem as StudioEffect;};
+  var settings=Bar();ep.Controls.Add(settings,0,2);
+  AddEffectNumeric(settings,"DOF Speed",effectSpeed,1,10000,100);
+  AddEffectNumeric(settings,"Density %",effectDensity,0,100,10);
+  AddEffectNumeric(settings,"Plasma scale",effectScale,1,1000,100);
+  AddEffectNumeric(settings,"Flicker min ms",effectMin,1,60000,60);
+  AddEffectNumeric(settings,"Flicker max ms",effectMax,1,60000,150);
+  effectReverse.Text="Reverse";effectReverse.AutoSize=true;effectReverse.Margin=new Padding(8,9,2,3);settings.Controls.Add(effectReverse);
+  effectColor.Text="Effect color";effectColor.AutoSize=true;settings.Controls.Add(effectColor);
+  effectColor.Click+=(sender,args)=>Safe(delegate{if(activeEffect==null)return;using(var dlg=new ColorDialog{Color=Color.FromArgb(activeEffect.ColorR,activeEffect.ColorG,activeEffect.ColorB)})if(dlg.ShowDialog()==DialogResult.OK){activeEffect.ColorR=dlg.Color.R;activeEffect.ColorG=dlg.Color.G;activeEffect.ColorB=dlg.Color.B;}}); 
+  effectSpeed.ValueChanged+=(sender,args)=>EditEffectSettings();
+  effectDensity.ValueChanged+=(sender,args)=>EditEffectSettings();
+  effectScale.ValueChanged+=(sender,args)=>EditEffectSettings();
+  effectMin.ValueChanged+=(sender,args)=>EditEffectSettings();
+  effectMax.ValueChanged+=(sender,args)=>EditEffectSettings();
+  effectReverse.CheckedChanged+=(sender,args)=>EditEffectSettings();
+  effectList.SelectedIndexChanged+=(sender,args)=>{activeEffect=effectList.SelectedItem as StudioEffect;LoadEffectSettings();};
   effectList.ItemCheck+=(sender,args)=>{var a=effectList.Items[args.Index] as StudioEffect;if(a!=null)a.Enabled=args.NewValue==CheckState.Checked;};
   var layout=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=5,ColumnCount=1};playback.Controls.Add(layout);for(int i=0;i<4;i++)layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
   var b=Bar();layout.Controls.Add(b,0,0);LabelAt(b,"Target");Combo(b,target,new string[0],155);target.SelectedIndexChanged+=(s,e)=>{if(!changing)Safe(delegate{Stop();SetTarget();});};LabelAt(b,"Motion");Combo(b,motion,new[]{"Horizontal","Vertical"},92);Btn(b,"Axis test",()=>Start("Axis test"));Btn(b,"Chase",()=>Start("Chase"));Btn(b,"Wave",()=>Start("Wave"));Btn(b,"LED 1 + 2",()=>Start("First LEDs"));Btn(b,"Wiring test",()=>Start("Wiring"));
@@ -135,6 +154,30 @@ class Studio:Form {
   effectCatalog=new EffectCatalog(AppDomain.CurrentDomain.BaseDirectory);RefreshEffects();
   Bind();RefreshPorts();status.Text=notice;timeBeginPeriod(1);Application.Idle+=OnIdle;
   FormClosing+=(s,e)=>{Application.Idle-=OnIdle;try{Disconnect();}catch{}finally{timeEndPeriod(1);if(media!=null)media.Dispose();}};
+ }
+ void AddEffectNumeric(FlowLayoutPanel row,string label,NumericUpDown control,int min,int max,int value){
+  LabelAt(row,label);control.Minimum=min;control.Maximum=max;control.Value=value;control.Width=70;row.Controls.Add(control);
+ }
+ void LoadEffectSettings(){
+  loadingEffectSettings=true;
+  try{
+   if(activeEffect!=null){
+    effectSpeed.Value=Math.Max(effectSpeed.Minimum,Math.Min(effectSpeed.Maximum,activeEffect.Speed));
+    effectDensity.Value=Math.Max(effectDensity.Minimum,Math.Min(effectDensity.Maximum,activeEffect.Density));
+    effectScale.Value=Math.Max(effectScale.Minimum,Math.Min(effectScale.Maximum,activeEffect.Scale));
+    effectMin.Value=Math.Max(effectMin.Minimum,Math.Min(effectMin.Maximum,activeEffect.MinDurationMs));
+    effectMax.Value=Math.Max(effectMax.Minimum,Math.Min(effectMax.Maximum,activeEffect.MaxDurationMs));
+    effectReverse.Checked=activeEffect.Reverse;
+   }
+  }finally{loadingEffectSettings=false;}
+ }
+ void EditEffectSettings(){
+  if(loadingEffectSettings||activeEffect==null)return;
+  activeEffect.Speed=(int)effectSpeed.Value;activeEffect.Density=(int)effectDensity.Value;
+  activeEffect.Scale=(int)effectScale.Value;
+  activeEffect.MinDurationMs=(int)Math.Min(effectMin.Value,effectMax.Value);
+  activeEffect.MaxDurationMs=(int)Math.Max(effectMin.Value,effectMax.Value);
+  activeEffect.Reverse=effectReverse.Checked;
  }
  void RefreshEffects(){effectList.Items.Clear();foreach(var item in effectCatalog.Items)effectList.Items.Add(item,item.Enabled);effectList.DisplayMember="Name";if(effectList.Items.Count>0)effectList.SelectedIndex=0;}
  void InstallEffect(){using(var d=new OpenFileDialog{Filter="Effect definition|*.effect.xml"})if(d.ShowDialog()==DialogResult.OK){effectCatalog.Import(d.FileName);RefreshEffects();status.Text="Effect installed.";}}
