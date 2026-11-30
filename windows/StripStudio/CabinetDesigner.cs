@@ -23,6 +23,7 @@ public sealed class CabinetDesigner : Form {
  sealed class PortConfig {
   public int Count,Width,Height;
   public string Order="GRB",Arrangement="LeftRightTopDown";
+  public int RingCount=48;public bool ParallelRings;public string RingLeft="Forward",RingRight="Forward";
  }
  readonly PortConfig[] ports=new PortConfig[10];
  readonly PointF[] pins={
@@ -32,7 +33,12 @@ public sealed class CabinetDesigner : Form {
  };
  readonly CabinetView cabinet=new CabinetView();
  readonly NumericUpDown leds=new NumericUpDown(),width=new NumericUpDown(),height=new NumericUpDown();
- readonly ComboBox order=new ComboBox(),arrangement=new ComboBox(),port1Mode=new ComboBox();
+ readonly ComboBox order=new ComboBox(),arrangement=new ComboBox(),port1Mode=new ComboBox(),drawingStyle=new ComboBox();
+ readonly ComboBox ringWiring=new ComboBox(),ringLeft=new ComboBox(),ringRight=new ComboBox(),ringPreset=new ComboBox(),controllerChoice=new ComboBox();
+ readonly NumericUpDown ringCount=new NumericUpDown();
+ readonly Label ringHelp=new Label();
+ readonly Panel ringPanel=new Panel();
+ CabinetHardwareTest tester;
  readonly TextBox comPort=new TextBox(),cabName=new TextBox();
  readonly Label chosen=new Label(),info=new Label();
  XmlDocument source;
@@ -60,21 +66,45 @@ public sealed class CabinetDesigner : Form {
   Label(settings,"1  Matrix 56x8 / HD module 1\n2  HD matrix module 2\n3  HD matrix module 3\n4  Playfield left\n5  Playfield right\n6  Speaker rings\n7  Backbox\n8  Undercab\n9  Reserved\n10 Reserved");
   Label(settings,"Cabinet name");cabName.Width=270;cabName.Text="My Virtual Pinball";settings.Controls.Add(cabName);
   Label(settings,"Teensy COM port (DOF)");comPort.Width=125;comPort.Text="COM3";settings.Controls.Add(comPort);
-  Label(settings,"Port 1 matrix option");SetupCombo(port1Mode,new[]{"56 x 8 legacy matrix","HD matrix module 1"},270);settings.Controls.Add(port1Mode);
+  Label(settings,"Cabinet drawing");SetupCombo(drawingStyle,new[]{"Technical shaded","Technical wireframe","Technical high contrast"},260);settings.Controls.Add(drawingStyle);
+  drawingStyle.SelectedIndexChanged+=(s,e)=>{cabinet.Style=drawingStyle.SelectedIndex;cabinet.Invalidate();};
+  Label(settings,"Existing Teensy controller");SetupCombo(controllerChoice,new[]{"GGS Teensy Controller"},270);settings.Controls.Add(controllerChoice);
+  controllerChoice.SelectedIndexChanged+=(s,e)=>{if(!loading&&source!=null)LoadExistingController();};
+  Label(settings,"Matrix preset");SetupCombo(port1Mode,new[]{"56 x 8 legacy","32 x 16 HD","16 x 16 HD","Custom dimensions"},270);settings.Controls.Add(port1Mode);
   Label(settings,"LED count (0 = unused)");SetupNum(leds,0,512,80);settings.Controls.Add(leds);
   Label(settings,"Matrix width (LEDs)");SetupNum(width,1,512,80);settings.Controls.Add(width);
   Label(settings,"Matrix height (LEDs)");SetupNum(height,1,512,80);settings.Controls.Add(height);
   Label(settings,"RGB channel sequence");SetupCombo(order,Orders,155);settings.Controls.Add(order);
   Label(settings,"LED direction / wiring order");SetupCombo(arrangement,Arrangements,260);settings.Controls.Add(arrangement);
+  Label(settings,"Speaker rings (port 6)");
+  ringPanel.Width=295;ringPanel.Height=225;settings.Controls.Add(ringPanel);
+  var ringSettings=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};ringPanel.Controls.Add(ringSettings);
+  Label(ringSettings,"Wiring");SetupCombo(ringWiring,new[]{"Serial (one after the other)","Parallel (same data)"},260);ringSettings.Controls.Add(ringWiring);
+  Label(ringSettings,"LEDs per identical ring");SetupCombo(ringPreset,new[]{"48","57","60","Custom"},110);ringSettings.Controls.Add(ringPreset);
+  SetupNum(ringCount,1,256,80);ringSettings.Controls.Add(ringCount);
+  Label(ringSettings,"Left ring direction");SetupCombo(ringLeft,new[]{"Forward","Reverse"},125);ringSettings.Controls.Add(ringLeft);
+  Label(ringSettings,"Right ring direction");SetupCombo(ringRight,new[]{"Forward","Reverse"},125);ringSettings.Controls.Add(ringRight);
+  ringHelp.AutoSize=true;ringHelp.MaximumSize=new Size(270,0);ringHelp.ForeColor=Color.Maroon;ringSettings.Controls.Add(ringHelp);
   info.AutoSize=true;info.MaximumSize=new Size(285,0);info.ForeColor=Color.DarkSlateGray;settings.Controls.Add(info);
   var bar=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
   root.Controls.Add(bar,0,1);root.SetColumnSpan(bar,2);
   AddButton(bar,"Open existing cabinet.xml",OpenXml);
   AddButton(bar,"Export / merge cabinet.xml",ExportXml);
   AddButton(bar,"Save Strip Studio profile",ExportStudioProfile);
+  AddButton(bar,"Test selected LEDs",StartHardwareTest);
+  AddButton(bar,"Stop LED test",StopHardwareTest);
   AddButton(bar,"Validate",delegate{ApplyInputs();ValidateAll();MessageBox.Show(this,"Configuration valid. Save or merge your DOF cabinet.xml.","Validation");});
+  FormClosing+=(s,e)=>StopHardwareTest();
   cabinet.Selected=0;
   selected=0;LoadInputs();
+  ringPreset.SelectedIndexChanged+=(s,e)=>{
+   if(loading||selected!=5)return;
+   if(ringPreset.SelectedIndex<3)ringCount.Value=decimal.Parse(ringPreset.Text);
+  };
+  ringWiring.SelectedIndexChanged+=(s,e)=>ApplyInputs();
+  ringLeft.SelectedIndexChanged+=(s,e)=>ApplyInputs();
+  ringRight.SelectedIndexChanged+=(s,e)=>ApplyInputs();
+  ringCount.ValueChanged+=(s,e)=>ApplyInputs();
   leds.ValueChanged+=(s,e)=>ApplyInputs();
   width.ValueChanged+=(s,e)=>ApplyInputs();
   height.ValueChanged+=(s,e)=>ApplyInputs();
@@ -84,7 +114,8 @@ public sealed class CabinetDesigner : Form {
    if(loading||selected!=0)return;
    loading=true;
    try{if(port1Mode.SelectedIndex==0){width.Value=56;height.Value=8;leds.Value=448;}
-       else {width.Value=32;height.Value=16;leds.Value=512;}}
+       else if(port1Mode.SelectedIndex==1){width.Value=32;height.Value=16;leds.Value=512;}
+       else if(port1Mode.SelectedIndex==2){width.Value=16;height.Value=16;leds.Value=256;}}
    finally{loading=false;}ApplyInputs();
   };
  }
@@ -101,12 +132,19 @@ public sealed class CabinetDesigner : Form {
    width.Value=Math.Max(1,Math.Min(512,p.Width));height.Value=Math.Max(1,Math.Min(512,p.Height));
    order.SelectedItem=p.Order;arrangement.SelectedItem=p.Arrangement;
    port1Mode.Enabled=selected==0;
-   if(selected==0)port1Mode.SelectedIndex=p.Width==56&&p.Height==8?0:1;
+   if(selected==0)port1Mode.SelectedIndex=p.Width==56&&p.Height==8?0:p.Width==32&&p.Height==16?1:p.Width==16&&p.Height==16?2:3;
    bool matrix=selected<3;
    width.Enabled=matrix;height.Enabled=matrix;
    info.Text=matrix?"Matrix: width x height must equal the LED count when active. The HD module dimensions are provisional and editable.":
      "Strip: LED count and RGB order. Arrangement chooses physical LED 1 and travel direction.";
    if(selected>=8)info.Text+=" These outputs are reserved until enabled.";
+   ringPanel.Visible=selected==5;
+   ringWiring.SelectedIndex=p.ParallelRings?1:0;
+   ringCount.Value=Math.Max(1,Math.Min(256,p.RingCount));
+   ringPreset.SelectedIndex=p.RingCount==48?0:p.RingCount==57?1:p.RingCount==60?2:3;
+   ringLeft.SelectedItem=p.RingLeft;ringRight.SelectedItem=p.RingRight;
+   ringRight.Enabled=!p.ParallelRings;
+   ringHelp.Text=p.ParallelRings?"Parallel wiring mirrors the same data. The right ring cannot use an independent software direction; reverse it physically if needed.":"Serial wiring permits independent logical start/reverse for the two rings.";
   }finally{loading=false;}
  }
  void ApplyInputs(){
@@ -114,6 +152,14 @@ public sealed class CabinetDesigner : Form {
   var p=ports[selected];
   p.Count=(int)leds.Value;p.Order=order.Text;p.Arrangement=arrangement.Text;
   if(selected<3){p.Width=(int)width.Value;p.Height=(int)height.Value;}
+  else if(selected==5){
+   p.RingCount=(int)ringCount.Value;p.ParallelRings=ringWiring.SelectedIndex==1;
+   p.RingLeft=ringLeft.Text;p.RingRight=p.ParallelRings?p.RingLeft:ringRight.Text;
+   p.Count=p.RingCount*(p.ParallelRings?1:2);
+   loading=true;try{leds.Value=p.Count;ringRight.Enabled=!p.ParallelRings;}finally{loading=false;}
+   ringHelp.Text=p.ParallelRings?"Parallel wiring has identical data on both rings; independent software direction is unavailable.":"Both rings share port 6 sequentially; reverse can be set for each ring.";
+   p.Width=p.Count;p.Height=1;
+  }
   else{p.Width=p.Count>0?p.Count:1;p.Height=1;}
   cabinet.Invalidate();
  }
@@ -123,6 +169,8 @@ public sealed class CabinetDesigner : Form {
   for(int i=0;i<10;i++){
    var p=ports[i];
    if(p.Count<0||p.Count>512)throw new InvalidDataException("Port "+(i+1)+" LED count must be between 0 and 512.");
+   if(i==5&&p.Count>0&&p.RingCount*(p.ParallelRings?1:2)>512)
+    throw new InvalidDataException("Speaker rings exceed the maximum 512 LEDs on port 6.");
    if(i<3&&p.Count>0&&p.Width*p.Height!=p.Count)
     throw new InvalidDataException("Port "+(i+1)+": width x height must equal the LED count.");
   }
