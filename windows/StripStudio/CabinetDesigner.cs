@@ -87,13 +87,15 @@ public sealed class CabinetDesigner : Form {
   info.AutoSize=true;info.MaximumSize=new Size(285,0);info.ForeColor=Color.DarkSlateGray;settings.Controls.Add(info);
   var bar=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
   root.Controls.Add(bar,0,1);root.SetColumnSpan(bar,2);
+  AddButton(bar,"Load drawing PNG",LoadDrawing);
+  AddButton(bar,"Default drawing",delegate{cabinet.ClearCustomImage();});
   AddButton(bar,"Open existing cabinet.xml",OpenXml);
   AddButton(bar,"Export / merge cabinet.xml",ExportXml);
   AddButton(bar,"Save Strip Studio profile",ExportStudioProfile);
   AddButton(bar,"Test selected LEDs",StartHardwareTest);
   AddButton(bar,"Stop LED test",StopHardwareTest);
   AddButton(bar,"Validate",delegate{ApplyInputs();ValidateAll();MessageBox.Show(this,"Configuration valid. Save or merge your DOF cabinet.xml.","Validation");});
-  FormClosing+=(s,e)=>StopHardwareTest();
+  FormClosing+=(s,e)=>{StopHardwareTest();cabinet.ClearCustomImage();};
   cabinet.Selected=0;
   selected=0;LoadInputs();
   ringEnabled.CheckedChanged+=(s,e)=>ApplyInputs();
@@ -339,6 +341,17 @@ public sealed class CabinetDesigner : Form {
    MessageBox.Show(this,"DOF cabinet configuration saved.\nNote: Validate against your installed DOF release before deploying.","Export");
   }
  }
+ void LoadDrawing(){
+  using(var dlg=new OpenFileDialog{Filter="Cabinet drawing|*.png;*.jpg;*.jpeg;*.bmp",Title="Load alternative 45-degree cabinet drawing"}){
+   if(dlg.ShowDialog()!=DialogResult.OK)return;
+   if(new FileInfo(dlg.FileName).Length>8*1024*1024)throw new InvalidDataException("Drawing file must be smaller than 8 MB.");
+   using(var stream=File.OpenRead(dlg.FileName))
+   using(var image=Image.FromStream(stream)){
+    if(image.Width>4096||image.Height>4096)throw new InvalidDataException("Drawing must not exceed 4096 pixels per side.");
+    cabinet.SetCustomImage(new Bitmap(image));
+   }
+  }
+ }
  void StartHardwareTest(){
   ApplyInputs();ValidateAll();
   if(ports[selected].Count<=0)throw new InvalidDataException("Enable this port and set an LED count first.");
@@ -376,13 +389,17 @@ public sealed class CabinetDesigner : Form {
  }
  sealed class CabinetView : Control {
   public int Selected;public int Style;public Action<int> OnPortClick;
+  Image customDrawing;
+  public void SetCustomImage(Image image){ClearCustomImage();customDrawing=image;Invalidate();}
+  public void ClearCustomImage(){if(customDrawing!=null){customDrawing.Dispose();customDrawing=null;}Invalidate();}
   public CabinetView(){DoubleBuffered=true;BackColor=Color.FromArgb(21,27,37);}
   static void Polygon(Graphics g,Brush brush,params PointF[] pts){g.FillPolygon(brush,pts);}
   protected override void OnPaint(PaintEventArgs e){
    base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
    float sx=ClientSize.Width/580f,sy=ClientSize.Height/510f;float scale=Math.Min(sx,sy);
    g.TranslateTransform((ClientSize.Width-580*scale)/2,(ClientSize.Height-510*scale)/2);g.ScaleTransform(scale,scale);
-   using(var side=new SolidBrush(Style==1?Color.FromArgb(21,27,37):Style==2?Color.FromArgb(8,8,8):Color.FromArgb(47,60,78)))
+   if(customDrawing!=null)g.DrawImage(customDrawing,0,0,580,510);
+   else using(var side=new SolidBrush(Style==1?Color.FromArgb(21,27,37):Style==2?Color.FromArgb(8,8,8):Color.FromArgb(47,60,78)))
    using(var top=new SolidBrush(Style==1?Color.FromArgb(26,39,55):Style==2?Color.FromArgb(30,30,30):Color.FromArgb(85,101,123)))
    using(var glass=new SolidBrush(Style==1?Color.FromArgb(18,30,43):Style==2?Color.FromArgb(10,10,10):Color.FromArgb(16,30,44)))
    using(var trim=new Pen(Style==1?Color.Cyan:Style==2?Color.White:Color.FromArgb(150,160,178),Style==2?3:2)){
