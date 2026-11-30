@@ -1,0 +1,287 @@
+using System;
+using System.IO;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+using System.Xml;
+using System.Linq;
+using System.Collections.Generic;
+
+public sealed class CabinetDesigner : Form {
+ const string ControllerName = "GGS Teensy Controller";
+ static readonly string[] Names = {
+  "Matrix 56x8 / HD Module 1","HD Matrix Module 2","HD Matrix Module 3",
+  "Playfield strip left","Playfield strip right","Speaker rings","Backbox","Undercab","Unused output 9","Unused output 10"
+ };
+ static readonly string[] Orders={"RGB","RBG","GRB","GBR","BRG","BGR"};
+ static readonly string[] Arrangements={
+ "LeftRightTopDown","LeftRightBottomUp","RightLeftTopDown","RightLeftBottomUp",
+ "TopDownLeftRight","TopDownRightLeft","BottomUpLeftRight","BottomUpRightLeft",
+ "LeftRightAlternateTopDown","LeftRightAlternateBottomUp","RightLeftAlternateTopDown","RightLeftAlternateBottomUp",
+ "TopDownAlternateLeftRight","TopDownAlternateRightLeft","BottomUpAlternateLeftRight","BottomUpAlternateRightLeft"
+ };
+ sealed class PortConfig {
+  public int Count,Width,Height;
+  public string Order="GRB",Arrangement="LeftRightTopDown";
+ }
+ readonly PortConfig[] ports=new PortConfig[10];
+ readonly PointF[] pins={
+  new PointF(274,134),new PointF(298,150),new PointF(324,166),
+  new PointF(167,300),new PointF(420,285),new PointF(350,344),
+  new PointF(274,86),new PointF(345,418),new PointF(500,415),new PointF(534,415)
+ };
+ readonly CabinetView cabinet=new CabinetView();
+ readonly NumericUpDown leds=new NumericUpDown(),width=new NumericUpDown(),height=new NumericUpDown();
+ readonly ComboBox order=new ComboBox(),arrangement=new ComboBox(),port1Mode=new ComboBox();
+ readonly TextBox comPort=new TextBox(),cabName=new TextBox();
+ readonly Label chosen=new Label(),info=new Label();
+ XmlDocument source;
+ string sourcePath;
+ int selected;
+ bool loading;
+ public CabinetDesigner(){
+  Text="GGS | Interactive DOF Cabinet Configurator";Width=1120;Height=740;MinimumSize=new Size(880,620);Font=new Font("Segoe UI",9);
+  for(int i=0;i<10;i++)ports[i]=new PortConfig();
+  ports[0].Count=448;ports[0].Width=56;ports[0].Height=8;ports[0].Arrangement="LeftRightAlternateTopDown";
+  for(int i=1;i<=2;i++){ports[i].Width=32;ports[i].Height=16;}
+  for(int i=3;i<10;i++){ports[i].Width=1;ports[i].Height=1;}
+  var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new Padding(8)};
+  root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,66));
+  root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,34));
+  root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+  root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+  Controls.Add(root);
+  cabinet.Dock=DockStyle.Fill;cabinet.OnPortClick=SelectPort;root.Controls.Add(cabinet,0,0);
+  var right=new Panel{Dock=DockStyle.Fill,AutoScroll=true};root.Controls.Add(right,1,0);
+  var settings=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(6)};
+  right.Controls.Add(settings);
+  chosen.Font=new Font(Font,FontStyle.Bold);chosen.AutoSize=true;settings.Controls.Add(chosen);
+  Label(settings,"Select a numbered hotspot on the cabinet to configure its physical Teensy output.");
+  Label(settings,"Cabinet name");cabName.Width=270;cabName.Text="My Virtual Pinball";settings.Controls.Add(cabName);
+  Label(settings,"Teensy COM port (DOF)");comPort.Width=125;comPort.Text="COM3";settings.Controls.Add(comPort);
+  Label(settings,"Port 1 matrix option");SetupCombo(port1Mode,new[]{"56 x 8 legacy matrix","HD matrix module 1"},270);settings.Controls.Add(port1Mode);
+  Label(settings,"LED count (0 = unused)");SetupNum(leds,0,512,80);settings.Controls.Add(leds);
+  Label(settings,"Matrix width (LEDs)");SetupNum(width,1,512,80);settings.Controls.Add(width);
+  Label(settings,"Matrix height (LEDs)");SetupNum(height,1,512,80);settings.Controls.Add(height);
+  Label(settings,"RGB channel sequence");SetupCombo(order,Orders,155);settings.Controls.Add(order);
+  Label(settings,"LED direction / wiring order");SetupCombo(arrangement,Arrangements,260);settings.Controls.Add(arrangement);
+  info.AutoSize=true;info.MaximumSize=new Size(285,0);info.ForeColor=Color.DarkSlateGray;settings.Controls.Add(info);
+  var bar=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
+  root.Controls.Add(bar,0,1);root.SetColumnSpan(bar,2);
+  AddButton(bar,"Open existing cabinet.xml",OpenXml);
+  AddButton(bar,"Export / merge cabinet.xml",ExportXml);
+  AddButton(bar,"Save Strip Studio profile",ExportStudioProfile);
+  AddButton(bar,"Validate",delegate{ApplyInputs();ValidateAll();MessageBox.Show(this,"Configuration valid. Save or merge your DOF cabinet.xml.","Validation");});
+  cabinet.Selected=0;
+  selected=0;LoadInputs();
+  leds.ValueChanged+=(s,e)=>ApplyInputs();
+  width.ValueChanged+=(s,e)=>ApplyInputs();
+  height.ValueChanged+=(s,e)=>ApplyInputs();
+  order.SelectedIndexChanged+=(s,e)=>ApplyInputs();
+  arrangement.SelectedIndexChanged+=(s,e)=>ApplyInputs();
+  port1Mode.SelectedIndexChanged+=(s,e)=>{
+   if(loading||selected!=0)return;
+   loading=true;
+   try{if(port1Mode.SelectedIndex==0){width.Value=56;height.Value=8;leds.Value=448;}
+       else {width.Value=32;height.Value=16;leds.Value=512;}}
+   finally{loading=false;}ApplyInputs();
+  };
+ }
+ static void Label(FlowLayoutPanel target,string text){target.Controls.Add(new Label{Text=text,AutoSize=true,Margin=new Padding(3,10,3,2)});}
+ static void SetupNum(NumericUpDown n,int min,int max,int w){n.Minimum=min;n.Maximum=max;n.Width=w;}
+ static void SetupCombo(ComboBox c,string[] values,int w){c.DropDownStyle=ComboBoxStyle.DropDownList;c.Width=w;c.Items.AddRange(values);if(c.Items.Count>0)c.SelectedIndex=0;}
+ void AddButton(FlowLayoutPanel row,string title,Action action){var b=new Button{Text=title,AutoSize=true,Height=34};row.Controls.Add(b);b.Click+=(s,e)=>{try{action();}catch(Exception ex){MessageBox.Show(this,ex.Message,"Cabinet Configurator",MessageBoxButtons.OK,MessageBoxIcon.Warning);}};}
+ void SelectPort(int index){ApplyInputs();selected=index;cabinet.Selected=index;LoadInputs();cabinet.Invalidate();}
+ void LoadInputs(){
+  loading=true;
+  try{
+   var p=ports[selected];chosen.Text="PORT "+(selected+1)+"  |  "+Names[selected];
+   leds.Value=Math.Max(0,Math.Min(512,p.Count));
+   width.Value=Math.Max(1,Math.Min(512,p.Width));height.Value=Math.Max(1,Math.Min(512,p.Height));
+   order.SelectedItem=p.Order;arrangement.SelectedItem=p.Arrangement;
+   port1Mode.Enabled=selected==0;
+   if(selected==0)port1Mode.SelectedIndex=p.Width==56&&p.Height==8?0:1;
+   bool matrix=selected<3;
+   width.Enabled=matrix;height.Enabled=matrix;
+   info.Text=matrix?"Matrix: width x height must equal the LED count when active. The HD module dimensions are provisional and editable.":
+     "Strip: LED count and RGB order. Arrangement chooses physical LED 1 and travel direction.";
+   if(selected>=8)info.Text+=" These outputs are reserved until enabled.";
+  }finally{loading=false;}
+ }
+ void ApplyInputs(){
+  if(loading)return;
+  var p=ports[selected];
+  p.Count=(int)leds.Value;p.Order=order.Text;p.Arrangement=arrangement.Text;
+  if(selected<3){p.Width=(int)width.Value;p.Height=(int)height.Value;}
+  else{p.Width=p.Count>0?p.Count:1;p.Height=1;}
+  cabinet.Invalidate();
+ }
+ void ValidateAll(){
+  if(String.IsNullOrWhiteSpace(cabName.Text))throw new InvalidDataException("Enter a cabinet name.");
+  if(!System.Text.RegularExpressions.Regex.IsMatch(comPort.Text.Trim(),@"^COM[1-9][0-9]*$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))throw new InvalidDataException("Enter a valid COM port such as COM3.");
+  for(int i=0;i<10;i++){
+   var p=ports[i];
+   if(p.Count<0||p.Count>512)throw new InvalidDataException("Port "+(i+1)+" LED count must be between 0 and 512.");
+   if(i<3&&p.Count>0&&p.Width*p.Height!=p.Count)
+    throw new InvalidDataException("Port "+(i+1)+": width x height must equal the LED count.");
+  }
+ }
+ static XmlElement Element(XmlDocument d,string name,string value){var e=d.CreateElement(name);e.InnerText=value;return e;}
+ static void Field(XmlDocument d,XmlElement parent,string key,string value){parent.AppendChild(Element(d,key,value));}
+ static XmlElement RequiredChild(XmlDocument d,XmlElement parent,string name){foreach(XmlNode node in parent.ChildNodes)if(node is XmlElement&&node.LocalName==name)return (XmlElement)node;var e=d.CreateElement(name);parent.AppendChild(e);return e;}
+ static XmlElement FindNamed(XmlElement parent,string type,string name){
+  foreach(XmlNode n in parent.ChildNodes){var e=n as XmlElement;if(e!=null&&e.LocalName==type){var child=e.ChildNodes.Cast<XmlNode>().OfType<XmlElement>().FirstOrDefault(c=>c.LocalName=="Name");if(child!=null&&child.InnerText==name)return e;}}
+  return null;
+ }
+ XmlDocument Generate(){
+  var d=new XmlDocument();d.PreserveWhitespace=true;
+  if(source!=null)d.LoadXml(source.OuterXml);
+  else d.LoadXml("<?xml version=\"1.0\" encoding=\"utf-8\"?><Cabinet><Name>My Virtual Pinball</Name><OutputControllers/><Toys/><Colors/><Curves/><AutoConfigEnabled>true</AutoConfigEnabled></Cabinet>");
+  var root=d.DocumentElement;if(root==null||root.LocalName!="Cabinet")throw new InvalidDataException("Only a DOF Cabinet XML document can be merged.");
+  var name=RequiredChild(d,root,"Name");if(source==null)name.InnerText=cabName.Text;
+  var controllers=RequiredChild(d,root,"OutputControllers");
+  var toys=RequiredChild(d,root,"Toys");
+  XmlElement controller=FindNamed(controllers,"TeensyStripController",ControllerName);
+  if(controller==null){controller=d.CreateElement("TeensyStripController");controllers.AppendChild(controller);}
+  else controller.RemoveAll();
+  Field(d,controller,"Name",ControllerName);
+  Field(d,controller,"ComPortName",comPort.Text.Trim().ToUpperInvariant());
+  Field(d,controller,"ComPortBaudRate","115200");
+  int stride=Math.Max(1,ports.Max(p=>p.Count));
+  for(int i=0;i<10;i++)Field(d,controller,"NumberOfLedsStrip"+(i+1),ports[i].Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+  for(int i=0;i<10;i++){
+   string toyName="GGS Port "+(i+1)+" - "+Names[i];
+   // Remove only nodes owned by this configurator, leaving unrelated toys intact.
+   var stale=toys.ChildNodes.Cast<XmlNode>().OfType<XmlElement>()
+      .Where(e=>e.LocalName=="LedStrip"&&e.ChildNodes.Cast<XmlNode>().OfType<XmlElement>()
+      .Any(n=>n.LocalName=="Name"&&n.InnerText.StartsWith("GGS Port "+(i+1)+" - ",StringComparison.Ordinal))).ToList();
+   foreach(var old in stale)toys.RemoveChild(old);
+   var p=ports[i];if(p.Count==0)continue;
+   var e=d.CreateElement("LedStrip");toys.AppendChild(e);
+   Field(d,e,"Name",toyName);Field(d,e,"Width",p.Width.ToString());Field(d,e,"Height",p.Height.ToString());
+   Field(d,e,"LedStripArrangement",p.Arrangement);Field(d,e,"ColorOrder",p.Order);
+   Field(d,e,"FirstLedNumber",(i*stride+1).ToString());
+   Field(d,e,"OutputControllerName",ControllerName);
+  }
+  return d;
+ }
+ void OpenXml(){
+  using(var dlg=new OpenFileDialog{Filter="DOF cabinet XML|*.xml",Title="Open existing cabinet.xml"}){
+   if(dlg.ShowDialog()!=DialogResult.OK)return;
+   var d=new XmlDocument{XmlResolver=null};d.Load(dlg.FileName);
+   if(d.DocumentElement==null||d.DocumentElement.LocalName!="Cabinet")throw new InvalidDataException("Not a cabinet.xml.");
+   source=d;sourcePath=dlg.FileName;
+   var n=d.DocumentElement.SelectSingleNode("*[local-name()='Name']");if(n!=null)cabName.Text=n.InnerText;
+   var ctrl=d.DocumentElement.SelectSingleNode("*[local-name()='OutputControllers']/*[local-name()='TeensyStripController'][*[local-name()='Name' and text()='"+ControllerName+"']]");
+   if(ctrl!=null){
+    foreach(XmlNode node in ctrl.ChildNodes){
+     if(node.LocalName=="ComPortName")comPort.Text=node.InnerText;
+     if(node.LocalName.StartsWith("NumberOfLedsStrip")){
+      int idx,val;if(int.TryParse(node.LocalName.Substring("NumberOfLedsStrip".Length),out idx)&&idx>=1&&idx<=10&&int.TryParse(node.InnerText,out val))ports[idx-1].Count=Math.Max(0,Math.Min(512,val));
+     }
+    }
+    var toyNodes=d.DocumentElement.SelectNodes("*[local-name()='Toys']/*[local-name()='LedStrip']");
+    foreach(XmlNode toy in toyNodes){
+     var nn=toy.SelectSingleNode("*[local-name()='Name']");if(nn==null)continue;
+     for(int i=0;i<10;i++){
+      if(!nn.InnerText.StartsWith("GGS Port "+(i+1)+" - ",StringComparison.Ordinal))continue;
+      var p=ports[i];int v;var nd=toy.SelectSingleNode("*[local-name()='Width']");if(nd!=null&&int.TryParse(nd.InnerText,out v))p.Width=v;
+      nd=toy.SelectSingleNode("*[local-name()='Height']");if(nd!=null&&int.TryParse(nd.InnerText,out v))p.Height=v;
+      nd=toy.SelectSingleNode("*[local-name()='ColorOrder']");if(nd!=null&&Orders.Contains(nd.InnerText))p.Order=nd.InnerText;
+      nd=toy.SelectSingleNode("*[local-name()='LedStripArrangement']");if(nd!=null&&Arrangements.Contains(nd.InnerText))p.Arrangement=nd.InnerText;
+     }
+    }
+   }
+   LoadInputs();cabinet.Invalidate();
+   MessageBox.Show(this,"Existing cabinet loaded. Other controllers and toys will be retained. Only GGS-named items are managed.","Import");
+  }
+ }
+ void ExportXml(){
+  ApplyInputs();ValidateAll();
+  var doc=Generate();
+  using(var dlg=new SaveFileDialog{Filter="DOF cabinet XML|*.xml",FileName="cabinet.xml",Title="Export DOF cabinet XML"}){
+   if(!String.IsNullOrWhiteSpace(sourcePath))dlg.FileName=sourcePath;
+   if(dlg.ShowDialog()!=DialogResult.OK)return;
+   if(File.Exists(dlg.FileName)){
+    if(MessageBox.Show(this,"Back up and overwrite this XML file? Existing non-GGS entries will be retained if you opened this file first.", "Confirm overwrite",MessageBoxButtons.YesNo,MessageBoxIcon.Warning)!=DialogResult.Yes)return;
+    if(sourcePath==null||!String.Equals(Path.GetFullPath(dlg.FileName),Path.GetFullPath(sourcePath),StringComparison.OrdinalIgnoreCase))
+     throw new InvalidDataException("Open the existing cabinet.xml first to merge. Overwriting an unopened XML file is not allowed.");
+    var backup=dlg.FileName+"."+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".bak";
+    File.Copy(dlg.FileName,backup,false);
+   }
+   var temp=dlg.FileName+".ggs.tmp";
+   try{doc.Save(temp);if(File.Exists(dlg.FileName))File.Delete(dlg.FileName);File.Move(temp,dlg.FileName);}
+   finally{if(File.Exists(temp))File.Delete(temp);}
+   source=doc;sourcePath=dlg.FileName;
+   MessageBox.Show(this,"DOF cabinet configuration saved.\nNote: Validate against your installed DOF release before deploying.","Export");
+  }
+ }
+ void ExportStudioProfile(){
+  ApplyInputs();ValidateAll();
+  var config=new Port[10];
+  for(int i=0;i<10;i++){
+   var p=ports[i];bool matrix=i<3;
+   config[i]=new Port{
+    Number=i+1,Mode=p.Count==0?"Off":matrix?"Matrix":"Strip",Count=p.Count==0?1:p.Count,
+    Order=p.Order,Target=matrix?"Backboard":Names[i],Width=matrix?p.Width:p.Count>0?p.Count:1,
+    Height=matrix?p.Height:1,X=matrix?(i==0?0:ports.Take(i).Sum(x=>x.Count>0?x.Width:0)):0,Y=0,
+    Start=p.Arrangement.StartsWith("RightLeft")?"Top right":p.Arrangement.StartsWith("BottomUp")?"Bottom left":"Top left",
+    Scan=p.Arrangement.StartsWith("TopDown")||p.Arrangement.StartsWith("BottomUp")?"Columns":"Rows",
+    Zigzag=p.Arrangement.Contains("Alternate")};
+  }
+  Studio.Validate(config);
+  using(var dlg=new SaveFileDialog{Filter="Strip Studio profile|*.xml",FileName="profile-cabinet.xml"}){
+   if(dlg.ShowDialog()!=DialogResult.OK)return;
+   using(var fs=File.Create(dlg.FileName))new System.Xml.Serialization.XmlSerializer(typeof(Port[])).Serialize(fs,config);
+  }
+ }
+ sealed class CabinetView : Control {
+  public int Selected;public Action<int> OnPortClick;
+  public CabinetView(){DoubleBuffered=true;BackColor=Color.FromArgb(21,27,37);}
+  static void Polygon(Graphics g,Brush brush,params PointF[] pts){g.FillPolygon(brush,pts);}
+  protected override void OnPaint(PaintEventArgs e){
+   base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+   float sx=ClientSize.Width/580f,sy=ClientSize.Height/510f;float scale=Math.Min(sx,sy);
+   g.TranslateTransform((ClientSize.Width-580*scale)/2,(ClientSize.Height-510*scale)/2);g.ScaleTransform(scale,scale);
+   using(var side=new SolidBrush(Color.FromArgb(47,60,78)))
+   using(var top=new SolidBrush(Color.FromArgb(85,101,123)))
+   using(var glass=new SolidBrush(Color.FromArgb(16,30,44)))
+   using(var trim=new Pen(Color.FromArgb(150,160,178),2)){
+    // 45-degree cabinet: rear backbox, inclined playfield, body and undercab.
+    Polygon(g,side,new PointF(204,45),new PointF(322,24),new PointF(366,56),new PointF(366,170),new PointF(204,196));
+    Polygon(g,glass,new PointF(218,61),new PointF(323,43),new PointF(350,65),new PointF(350,157),new PointF(218,173));
+    Polygon(g,side,new PointF(115,291),new PointF(348,216),new PointF(478,287),new PointF(459,399),new PointF(227,474),new PointF(115,405));
+    Polygon(g,top,new PointF(115,291),new PointF(345,187),new PointF(478,287),new PointF(236,389));
+    Polygon(g,glass,new PointF(145,293),new PointF(342,211),new PointF(446,286),new PointF(240,362));
+    g.DrawPolygon(trim,new[]{new PointF(115,291),new PointF(345,187),new PointF(478,287),new PointF(236,389)});
+    g.DrawLine(Pens.SteelBlue,160,290,242,350);g.DrawLine(Pens.SteelBlue,361,220,451,280);
+    g.DrawLine(Pens.DimGray,245,389,240,452);g.DrawLine(Pens.DimGray,446,315,441,385);
+   }
+   using(var f=new Font("Segoe UI",10,FontStyle.Bold))
+   using(var small=new Font("Segoe UI",8))
+   using(var white=new SolidBrush(Color.White)){
+    g.DrawString("VIRTUAL PINBALL CABINET  /  45°",f,white,16,12);
+    for(int i=0;i<10;i++){
+     var p=Points[i];bool active=i==Selected;
+     using(var b=new SolidBrush(active?Color.Gold:Color.DeepSkyBlue))
+      g.FillEllipse(b,p.X-13,p.Y-13,26,26);
+     g.DrawEllipse(Pens.White,p.X-13,p.Y-13,26,26);
+     g.DrawString((i+1).ToString(),small,Brushes.Black,p.X-(i==9?8:4),p.Y-7);
+    }
+    g.DrawString("9-10: reserved outputs",small,white,422,441);
+    g.DrawString("Click any numbered point to edit its port.",small,white,16,484);
+   }
+  }
+  static readonly PointF[] Points={
+   new PointF(274,265),new PointF(302,248),new PointF(331,230),
+   new PointF(153,304),new PointF(438,288),new PointF(249,376),
+   new PointF(279,100),new PointF(350,416),new PointF(501,415),new PointF(538,415)
+  };
+  protected override void OnMouseDown(MouseEventArgs e){
+   base.OnMouseDown(e);float scale=Math.Min(ClientSize.Width/580f,ClientSize.Height/510f);
+   var p=new PointF((e.X-(ClientSize.Width-580*scale)/2)/scale,(e.Y-(ClientSize.Height-510*scale)/2)/scale);
+   for(int i=0;i<10;i++){float dx=p.X-Points[i].X,dy=p.Y-Points[i].Y;
+    if(dx*dx+dy*dy<20*20){if(OnPortClick!=null)OnPortClick(i);return;}}
+  }
+ }
+}
