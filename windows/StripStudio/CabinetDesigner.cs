@@ -31,7 +31,7 @@ public sealed class CabinetDesigner : Form {
  readonly Label artworkHint=new Label();
  readonly TableLayoutPanel artworkArea=new TableLayoutPanel();
  readonly Panel editorScroll=new Panel();
- readonly NumericUpDown leds=new NumericUpDown(),width=new NumericUpDown(),height=new NumericUpDown();
+ readonly NumericUpDown leds=new NumericUpDown(),width=new NumericUpDown(),height=new NumericUpDown(),matrixSegments=new NumericUpDown();
  readonly ComboBox order=new ComboBox(),arrangement=new ComboBox(),port1Mode=new ComboBox(),drawingStyle=new ComboBox();
  readonly ComboBox ringWiring=new ComboBox(),ringLeft=new ComboBox(),ringRight=new ComboBox(),ringPreset=new ComboBox(),controllerChoice=new ComboBox();
  readonly NumericUpDown ringCount=new NumericUpDown();
@@ -44,7 +44,7 @@ public sealed class CabinetDesigner : Form {
  readonly Func<string> activeStudioPort;
  bool restoreAfterTest;
  readonly TextBox comPort=new TextBox(),cabName=new TextBox();
- readonly Label chosen=new Label(),info=new Label();
+ readonly Label chosen=new Label(),info=new Label(),matrixSummary=new Label();
  XmlDocument source;
  string sourcePath;
  readonly List<string>[] importedToyNames=Enumerable.Range(0,10).Select(i=>new List<string>()).ToArray();
@@ -103,7 +103,13 @@ public sealed class CabinetDesigner : Form {
   drawingStyle.SelectedIndexChanged+=(s,e)=>{cabinet.Style=drawingStyle.SelectedIndex;cabinet.Invalidate();};
   Label(settings,"Existing Teensy controller");SetupCombo(controllerChoice,new[]{"GGS Teensy Controller"},270);settings.Controls.Add(controllerChoice);
   controllerChoice.SelectedIndexChanged+=(s,e)=>{if(!loading&&source!=null)LoadExistingController();};
-  Label(settings,"Matrix preset");SetupCombo(port1Mode,new[]{"56 x 8 legacy","32 x 16 HD","16 x 16 HD","Custom dimensions"},270);settings.Controls.Add(port1Mode);
+  Label(settings,"Logical DOF matrix across ports 1–3");
+  SetupCombo(port1Mode,new[]{"Legacy 56×8 (port 1)","HD 32×16 modules","HD 16×16 modules","Custom matrix segments"},290);
+  settings.Controls.Add(port1Mode);
+  Label(settings,"Number of HD modules (left to right)");
+  SetupNum(matrixSegments,1,3,95);matrixSegments.Value=3;settings.Controls.Add(matrixSegments);
+  matrixSummary.AutoSize=true;matrixSummary.MaximumSize=new Size(540,0);matrixSummary.ForeColor=Color.DarkBlue;
+  settings.Controls.Add(matrixSummary);
   Label(settings,"LED count (0 = unused)");SetupNum(leds,0,512,80);settings.Controls.Add(leds);
   Label(settings,"Matrix width (LEDs)");SetupNum(width,1,512,80);settings.Controls.Add(width);
   Label(settings,"Matrix height (LEDs)");SetupNum(height,1,512,80);settings.Controls.Add(height);
@@ -136,6 +142,7 @@ public sealed class CabinetDesigner : Form {
   selected=0;LoadInputs();
   // Scale all text, input sizes and buttons approximately 200% against the original 9pt UI.
   ScaleEditor(root);
+  DetectMatrixPreset();
   var active=activeStudioPort==null?null:activeStudioPort();
   if(!String.IsNullOrWhiteSpace(active))comPort.Text=active;
   ringEnabled.CheckedChanged+=(s,e)=>ApplyInputs();
@@ -152,14 +159,8 @@ public sealed class CabinetDesigner : Form {
   height.ValueChanged+=(s,e)=>ApplyInputs();
   order.SelectedIndexChanged+=(s,e)=>ApplyInputs();
   arrangement.SelectedIndexChanged+=(s,e)=>ApplyInputs();
-  port1Mode.SelectedIndexChanged+=(s,e)=>{
-   if(loading||selected>=3)return;
-   loading=true;
-   try{if(port1Mode.SelectedIndex==0){width.Value=56;height.Value=8;leds.Value=448;}
-       else if(port1Mode.SelectedIndex==1){width.Value=32;height.Value=16;leds.Value=512;}
-       else if(port1Mode.SelectedIndex==2){width.Value=16;height.Value=16;leds.Value=256;}}
-   finally{loading=false;}ApplyInputs();
-  };
+  port1Mode.SelectedIndexChanged+=(s,e)=>ApplyMatrixPreset();
+  matrixSegments.ValueChanged+=(s,e)=>ApplyMatrixPreset();
  }
  static void Label(FlowLayoutPanel target,string text){target.Controls.Add(new Label{Text=text,AutoSize=true,Margin=new Padding(5,14,5,4)});}
  static void ScaleEditor(Control c){
@@ -215,16 +216,17 @@ public sealed class CabinetDesigner : Form {
    leds.Value=Math.Max(0,Math.Min(512,p.Count));
    width.Value=Math.Max(1,Math.Min(512,p.Width));height.Value=Math.Max(1,Math.Min(512,p.Height));
    order.SelectedItem=p.Order;arrangement.SelectedItem=p.Arrangement;
-   port1Mode.Enabled=selected<3;
-   if(selected<3)port1Mode.SelectedIndex=p.Width==56&&p.Height==8?0:p.Width==32&&p.Height==16?1:p.Width==16&&p.Height==16?2:3;
-   bool matrix=selected<3;
-   width.Enabled=matrix;height.Enabled=matrix;
-   info.Text=matrix?"Matrix: width x height must equal the LED count when active. The HD module dimensions are provisional and editable.":
+   port1Mode.Enabled=true;
+   bool matrix=selected<3,custom=matrix&&port1Mode.SelectedIndex==3;
+   matrixSegments.Enabled=port1Mode.SelectedIndex==1||port1Mode.SelectedIndex==2;
+   width.Enabled=custom;height.Enabled=custom;
+   info.Text=matrix?"One logical DOF matrix: ports 1–3 carry consecutive LED segments. For 96×16, port 1 = 1–512, port 2 = 513–1024, port 3 = 1025–1536. RGB order and matrix wiring order are shared.":
      "Strip: LED count and RGB order. Arrangement chooses physical LED 1 and travel direction.";
    if(selected>=8)info.Text+=" These outputs are reserved until enabled.";
    ringPanel.Visible=selected==5;
    ringEnabled.Checked=p.Count>0;
-   leds.Enabled=selected!=5;
+   leds.Enabled=selected!=5&&(selected>=3||custom);
+   UpdateMatrixSummary();
    ringWiring.SelectedIndex=p.ParallelRings?1:0;
    ringCount.Value=Math.Max(1,Math.Min(256,p.RingCount));
    ringPreset.SelectedIndex=p.RingCount==48?0:p.RingCount==57?1:p.RingCount==60?2:3;
@@ -237,7 +239,14 @@ public sealed class CabinetDesigner : Form {
   if(loading)return;
   var p=ports[selected];
   p.Count=(int)leds.Value;p.Order=order.Text;p.Arrangement=arrangement.Text;
-  if(selected<3){p.Width=(int)width.Value;p.Height=(int)height.Value;}
+  if(selected<3){
+   // DOF exports one logical matrix. Every physical matrix output shares the same
+   // LED color order and scan arrangement; there are no independently configured DOF matrix toys.
+   if(port1Mode.SelectedIndex==3){p.Width=(int)width.Value;p.Height=(int)height.Value;}
+   else{p.Count=ports[selected].Count;}
+   for(int i=0;i<3;i++){ports[i].Order=p.Order;ports[i].Arrangement=p.Arrangement;}
+   UpdateMatrixSummary();
+  }
   else if(selected==5){
    p.RingCount=(int)ringCount.Value;p.ParallelRings=ringWiring.SelectedIndex==1;
    p.RingLeft=ringLeft.Text;p.RingRight=p.ParallelRings?p.RingLeft:ringRight.Text;
@@ -250,6 +259,48 @@ public sealed class CabinetDesigner : Form {
   else{p.Width=p.Count>0?p.Count:1;p.Height=1;}
   cabinet.Invalidate();
  }
+ void ApplyMatrixPreset(){
+  if(loading||port1Mode.SelectedIndex<0)return;
+  int mode=port1Mode.SelectedIndex;
+  if(mode==3){LoadInputs();return;}
+  int w=mode==0?56:mode==1?32:16;
+  int h=mode==0?8:16;
+  int count=mode==0?1:(int)matrixSegments.Value;
+  string rgb=ports[0].Order,direction=ports[0].Arrangement;
+  for(int i=0;i<3;i++){
+   ports[i].Width=i<count?w:1;
+   ports[i].Height=i<count?h:1;
+   ports[i].Count=i<count?w*h:0;
+   ports[i].Order=rgb;ports[i].Arrangement=direction;
+  }
+  LoadInputs();cabinet.Invalidate();
+ }
+ void UpdateMatrixSummary(){
+  int n=ports.Take(3).Count(p=>p.Count>0);
+  int total=ports.Take(3).Sum(p=>p.Count);
+  int widthAll=ports.Take(3).Where(p=>p.Count>0).Sum(p=>p.Width);
+  int heightAll=ports.Take(3).FirstOrDefault(p=>p.Count>0)==null?0:ports.First(p=>p.Count>0).Height;
+  var parts=new List<string>();
+  int start=1;
+  for(int i=0;i<3;i++){
+   int c=ports[i].Count;
+   parts.Add("P"+(i+1)+": "+(c>0?start+"–"+(start+c-1):"Off"));
+   start+=c;
+  }
+  matrixSummary.Text="DOF matrix: "+widthAll+" × "+heightAll+" = "+total+" LEDs, "+n+" physical outputs. "+String.Join("  |  ",parts.ToArray());
+ }
+ void DetectMatrixPreset(){
+  loading=true;
+  try{
+   int count=ports.Take(3).Count(p=>p.Count>0);
+   bool legacy=count==1&&ports[0].Width==56&&ports[0].Height==8&&ports[0].Count==448;
+   bool module32=count>0&&Enumerable.Range(0,count).All(i=>ports[i].Width==32&&ports[i].Height==16&&ports[i].Count==512);
+   bool module16=count>0&&Enumerable.Range(0,count).All(i=>ports[i].Width==16&&ports[i].Height==16&&ports[i].Count==256);
+   port1Mode.SelectedIndex=legacy?0:module32?1:module16?2:3;
+   matrixSegments.Value=Math.Max(1,Math.Min(3,count));
+  }finally{loading=false;}
+  UpdateMatrixSummary();
+ }
  void ValidateAll(){
   if(String.IsNullOrWhiteSpace(cabName.Text))throw new InvalidDataException("Enter a cabinet name.");
   if(!System.Text.RegularExpressions.Regex.IsMatch(comPort.Text.Trim(),@"^COM[1-9][0-9]*$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))throw new InvalidDataException("Enter a valid COM port such as COM3.");
@@ -260,6 +311,17 @@ public sealed class CabinetDesigner : Form {
     throw new InvalidDataException("Speaker rings exceed the maximum 512 LEDs on port 6.");
    if(i<3&&p.Count>0&&p.Width*p.Height!=p.Count)
     throw new InvalidDataException("Port "+(i+1)+": width x height must equal the LED count.");
+  }
+  int active=ports.Take(3).Count(p=>p.Count>0);
+  for(int i=0;i<active;i++)if(ports[i].Count==0)
+   throw new InvalidDataException("Matrix ports must be consecutive, starting from port 1.");
+  if(active>0){
+   var first=ports[0];
+   for(int i=1;i<active;i++)
+    if(ports[i].Height!=first.Height||ports[i].Order!=first.Order||ports[i].Arrangement!=first.Arrangement)
+     throw new InvalidDataException("All physical matrix segments must have the same height, RGB order and DOF arrangement.");
+   if(ports.Take(3).Sum(p=>p.Count)>1536)
+    throw new InvalidDataException("A single HD matrix cannot exceed 1536 LEDs on ports 1–3.");
   }
  }
  static XmlElement Element(XmlDocument d,string name,string value){var e=d.CreateElement(name);e.InnerText=value;return e;}
