@@ -26,11 +26,6 @@ public sealed class CabinetDesigner : Form {
   public int RingCount=48;public bool ParallelRings;public string RingLeft="Forward",RingRight="Forward";
  }
  readonly PortConfig[] ports=new PortConfig[10];
- readonly PointF[] pins={
-  new PointF(274,134),new PointF(298,150),new PointF(324,166),
-  new PointF(167,300),new PointF(420,285),new PointF(350,344),
-  new PointF(274,86),new PointF(345,418),new PointF(500,415),new PointF(534,415)
- };
  readonly CabinetView cabinet=new CabinetView();
  readonly NumericUpDown leds=new NumericUpDown(),width=new NumericUpDown(),height=new NumericUpDown();
  readonly ComboBox order=new ComboBox(),arrangement=new ComboBox(),port1Mode=new ComboBox(),drawingStyle=new ComboBox();
@@ -43,6 +38,8 @@ public sealed class CabinetDesigner : Form {
  readonly Label chosen=new Label(),info=new Label();
  XmlDocument source;
  string sourcePath;
+ readonly XmlElement[] importedToys=new XmlElement[10];
+ string selectedController=ControllerName;
  int selected;
  bool loading;
  public CabinetDesigner(){
@@ -177,6 +174,17 @@ public sealed class CabinetDesigner : Form {
  }
  static XmlElement Element(XmlDocument d,string name,string value){var e=d.CreateElement(name);e.InnerText=value;return e;}
  static void Field(XmlDocument d,XmlElement parent,string key,string value){parent.AppendChild(Element(d,key,value));}
+ static void Put(XmlDocument d,XmlElement parent,string key,string value){
+  var e=parent.ChildNodes.Cast<XmlNode>().OfType<XmlElement>().FirstOrDefault(n=>n.LocalName==key);
+  if(e==null)Field(d,parent,key,value);else e.InnerText=value;
+ }
+ void AddToy(XmlDocument d,XmlElement toys,int number,string label,int w,int h,string direction,string rgb,int first){
+  var e=d.CreateElement("LedStrip");toys.AppendChild(e);
+  Field(d,e,"Name","GGS Port "+number+" - "+label);
+  Field(d,e,"Width",w.ToString());Field(d,e,"Height",h.ToString());
+  Field(d,e,"LedStripArrangement",direction);Field(d,e,"ColorOrder",rgb);
+  Field(d,e,"FirstLedNumber",first.ToString());Field(d,e,"OutputControllerName",selectedController);
+ }
  static XmlElement RequiredChild(XmlDocument d,XmlElement parent,string name){foreach(XmlNode node in parent.ChildNodes)if(node is XmlElement&&node.LocalName==name)return (XmlElement)node;var e=d.CreateElement(name);parent.AppendChild(e);return e;}
  static XmlElement FindNamed(XmlElement parent,string type,string name){
   foreach(XmlNode n in parent.ChildNodes){var e=n as XmlElement;if(e!=null&&e.LocalName==type){var child=e.ChildNodes.Cast<XmlNode>().OfType<XmlElement>().FirstOrDefault(c=>c.LocalName=="Name");if(child!=null&&child.InnerText==name)return e;}}
@@ -195,30 +203,35 @@ public sealed class CabinetDesigner : Form {
    var otherName=other.ChildNodes.Cast<XmlNode>().OfType<XmlElement>().FirstOrDefault(n=>n.LocalName=="Name");
    var otherPort=other.ChildNodes.Cast<XmlNode>().OfType<XmlElement>().FirstOrDefault(n=>n.LocalName=="ComPortName");
    if(otherPort!=null&&otherPort.InnerText.Equals(comPort.Text.Trim(),StringComparison.OrdinalIgnoreCase)&&
-       (otherName==null||otherName.InnerText!=ControllerName))
+       (otherName==null||otherName.InnerText!=selectedController))
     throw new InvalidDataException("A different TeensyStripController already uses this COM port. Reconcile its entry before exporting.");
   }
-  XmlElement controller=FindNamed(controllers,"TeensyStripController",ControllerName);
+  XmlElement controller=FindNamed(controllers,"TeensyStripController",selectedController);
   if(controller==null){controller=d.CreateElement("TeensyStripController");controllers.AppendChild(controller);}
-  else controller.RemoveAll();
-  Field(d,controller,"Name",ControllerName);
-  Field(d,controller,"ComPortName",comPort.Text.Trim().ToUpperInvariant());
-  Field(d,controller,"ComPortBaudRate","115200");
+  // Update known settings without dropping vendor-specific or user-defined controller fields.
+  Put(d,controller,"Name",selectedController);
+  Put(d,controller,"ComPortName",comPort.Text.Trim().ToUpperInvariant());
+  Put(d,controller,"ComPortBaudRate","115200");
   int stride=Math.Max(1,ports.Max(p=>p.Count));
-  for(int i=0;i<10;i++)Field(d,controller,"NumberOfLedsStrip"+(i+1),ports[i].Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+  for(int i=0;i<10;i++)Put(d,controller,"NumberOfLedsStrip"+(i+1),ports[i].Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
   for(int i=0;i<10;i++){
-   string toyName="GGS Port "+(i+1)+" - "+Names[i];
-   // Remove only nodes owned by this configurator, leaving unrelated toys intact.
-   var stale=toys.ChildNodes.Cast<XmlNode>().OfType<XmlElement>()
+   // Backbox and Undercab are intentionally TWO separate DOF LedStrip toys on physical ports 7 and 8.
+   // Their FirstLedNumber values cannot overlap, even where an external Config Tool combines the names.
+   var oldManaged=toys.ChildNodes.Cast<XmlNode>().OfType<XmlElement>()
       .Where(e=>e.LocalName=="LedStrip"&&e.ChildNodes.Cast<XmlNode>().OfType<XmlElement>()
       .Any(n=>n.LocalName=="Name"&&n.InnerText.StartsWith("GGS Port "+(i+1)+" - ",StringComparison.Ordinal))).ToList();
-   foreach(var old in stale)toys.RemoveChild(old);
+   foreach(var old in oldManaged)toys.RemoveChild(old);
    var p=ports[i];if(p.Count==0)continue;
-   var e=d.CreateElement("LedStrip");toys.AppendChild(e);
-   Field(d,e,"Name",toyName);Field(d,e,"Width",p.Width.ToString());Field(d,e,"Height",p.Height.ToString());
-   Field(d,e,"LedStripArrangement",p.Arrangement);Field(d,e,"ColorOrder",p.Order);
-   Field(d,e,"FirstLedNumber",(i*stride+1).ToString());
-   Field(d,e,"OutputControllerName",ControllerName);
+   if(i==5){
+    // One mirrored toy in parallel; two non-overlapping toys in serial.
+    AddToy(d,toys,6,"Speaker rings"+(p.ParallelRings?" parallel":" left"),p.RingCount,1,
+       p.RingLeft=="Reverse"?"RightLeftTopDown":"LeftRightTopDown",p.Order,5*stride+1);
+    if(!p.ParallelRings)
+     AddToy(d,toys,6,"Speaker rings right",p.RingCount,1,
+       p.RingRight=="Reverse"?"RightLeftTopDown":"LeftRightTopDown",p.Order,5*stride+p.RingCount+1);
+   }else{
+    AddToy(d,toys,i+1,Names[i],p.Width,p.Height,p.Arrangement,p.Order,i*stride+1);
+   }
   }
   return d;
  }
