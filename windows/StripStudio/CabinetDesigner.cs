@@ -32,6 +32,7 @@ public sealed class CabinetDesigner : Form {
  readonly ComboBox ringWiring=new ComboBox(),ringLeft=new ComboBox(),ringRight=new ComboBox(),ringPreset=new ComboBox(),controllerChoice=new ComboBox();
  readonly NumericUpDown ringCount=new NumericUpDown();
  readonly Label ringHelp=new Label();
+ readonly CheckBox ringEnabled=new CheckBox();
  readonly Panel ringPanel=new Panel();
  CabinetHardwareTest tester;
  readonly TextBox comPort=new TextBox(),cabName=new TextBox();
@@ -76,6 +77,7 @@ public sealed class CabinetDesigner : Form {
   Label(settings,"Speaker rings (port 6)");
   ringPanel.Width=295;ringPanel.Height=225;settings.Controls.Add(ringPanel);
   var ringSettings=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};ringPanel.Controls.Add(ringSettings);
+  ringEnabled.Text="Enable speaker rings";ringEnabled.AutoSize=true;ringSettings.Controls.Add(ringEnabled);
   Label(ringSettings,"Wiring");SetupCombo(ringWiring,new[]{"Serial (one after the other)","Parallel (same data)"},260);ringSettings.Controls.Add(ringWiring);
   Label(ringSettings,"LEDs per identical ring");SetupCombo(ringPreset,new[]{"48","57","60","Custom"},110);ringSettings.Controls.Add(ringPreset);
   SetupNum(ringCount,1,256,80);ringSettings.Controls.Add(ringCount);
@@ -94,6 +96,7 @@ public sealed class CabinetDesigner : Form {
   FormClosing+=(s,e)=>StopHardwareTest();
   cabinet.Selected=0;
   selected=0;LoadInputs();
+  ringEnabled.CheckedChanged+=(s,e)=>ApplyInputs();
   ringPreset.SelectedIndexChanged+=(s,e)=>{
    if(loading||selected!=5)return;
    if(ringPreset.SelectedIndex<3)ringCount.Value=decimal.Parse(ringPreset.Text);
@@ -136,6 +139,8 @@ public sealed class CabinetDesigner : Form {
      "Strip: LED count and RGB order. Arrangement chooses physical LED 1 and travel direction.";
    if(selected>=8)info.Text+=" These outputs are reserved until enabled.";
    ringPanel.Visible=selected==5;
+   ringEnabled.Checked=p.Count>0;
+   leds.Enabled=selected!=5;
    ringWiring.SelectedIndex=p.ParallelRings?1:0;
    ringCount.Value=Math.Max(1,Math.Min(256,p.RingCount));
    ringPreset.SelectedIndex=p.RingCount==48?0:p.RingCount==57?1:p.RingCount==60?2:3;
@@ -152,7 +157,8 @@ public sealed class CabinetDesigner : Form {
   else if(selected==5){
    p.RingCount=(int)ringCount.Value;p.ParallelRings=ringWiring.SelectedIndex==1;
    p.RingLeft=ringLeft.Text;p.RingRight=p.ParallelRings?p.RingLeft:ringRight.Text;
-   p.Count=p.RingCount*(p.ParallelRings?1:2);
+   p.Count=ringEnabled.Checked?p.RingCount*(p.ParallelRings?1:2):0;
+   if(p.Count>512){p.Count=0;loading=true;try{ringEnabled.Checked=false;}finally{loading=false;}info.Text="Speaker rings exceed 512 LEDs on this output. Choose a smaller ring count or parallel wiring.";}
    loading=true;try{leds.Value=p.Count;ringRight.Enabled=!p.ParallelRings;}finally{loading=false;}
    ringHelp.Text=p.ParallelRings?"Parallel wiring has identical data on both rings; independent software direction is unavailable.":"Both rings share port 6 sequentially; reverse can be set for each ring.";
    p.Width=p.Count;p.Height=1;
