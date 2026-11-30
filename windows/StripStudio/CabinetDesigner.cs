@@ -30,6 +30,7 @@ public sealed class CabinetDesigner : Form {
  readonly ComboBox cabinetArt=new ComboBox(),portPicker=new ComboBox();
  readonly Label artworkHint=new Label();
  readonly TableLayoutPanel artworkArea=new TableLayoutPanel();
+ readonly Panel editorScroll=new Panel();
  readonly NumericUpDown leds=new NumericUpDown(),width=new NumericUpDown(),height=new NumericUpDown();
  readonly ComboBox order=new ComboBox(),arrangement=new ComboBox(),port1Mode=new ComboBox(),drawingStyle=new ComboBox();
  readonly ComboBox ringWiring=new ComboBox(),ringLeft=new ComboBox(),ringRight=new ComboBox(),ringPreset=new ComboBox(),controllerChoice=new ComboBox();
@@ -83,9 +84,9 @@ public sealed class CabinetDesigner : Form {
    SelectArtwork(cabinetArt.SelectedIndex);
   };
   cabinetArt.SelectedIndex=0;
-  var right=new Panel{Dock=DockStyle.Fill,AutoScroll=true};root.Controls.Add(right,1,0);
+  editorScroll.Dock=DockStyle.Fill;editorScroll.AutoScroll=true;root.Controls.Add(editorScroll,1,0);
   var settings=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(6)};
-  right.Controls.Add(settings);
+  editorScroll.Controls.Add(settings);
   chosen.Font=new Font(Font,FontStyle.Bold);chosen.AutoSize=true;settings.Controls.Add(chosen);
   Label(settings,"Select output");
   portPicker.DropDownStyle=ComboBoxStyle.DropDownList;portPicker.Width=370;
@@ -200,7 +201,10 @@ public sealed class CabinetDesigner : Form {
   // Focus the most relevant editable field and scroll it into view automatically.
   BeginInvoke(new Action(delegate{
    Control input=selected==5?(Control)ringCount:(Control)leds;
-   if(!input.IsDisposed&&input.Visible&&input.CanFocus)input.Focus();
+   if(!input.IsDisposed&&input.Visible&&input.CanFocus){
+    input.Focus();
+    editorScroll.ScrollControlIntoView(input);
+   }
   }));
  }
  void LoadInputs(){
