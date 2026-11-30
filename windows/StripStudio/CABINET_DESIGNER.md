@@ -78,3 +78,21 @@ The DOF Config Tool's available labels/effect assignments cannot be changed by c
 6. Hardware tests only with DOF and normal Studio serial output disconnected.
 
 **No physical device or Windows compiler was available in the authoring environment.** All new functionality remains an unverified development build until Windows testing.
+
+## Usability fixes (2026-11-30)
+
+- **Already connected to COM:** The designer receives the main window's active port name. When **Test selected LEDs** or **Test RGB order** is launched, it temporarily releases an existing Strip Studio serial connection before opening the dedicated test connection. Stopping the test or closing the dialog restores the previous main connection. An external DOF connection still requires the other program to release the port.
+- **200% UI:** Dialog defaults to full-screen with 18-point fonts (previously 9), enlarged input controls, minimum 60-pixel buttons, wider property panel, and 38-pixel clickable labels in the cabinet illustration.
+- **Redesigned 45-degree cabinet:** Full virtual-pinball upright backbox with display, speaker grilles, DMD, sloping illuminated playfield, targets, flippers, coin-door details, cabinet legs, undercab lighting and mapped numbered LED areas. Previous rough polygons have been removed.
+- The three technical styles and exchangeable custom drawing remain available.
+
+### Regression test
+
+1. In Strip Studio select the correct COM port, click **Connect**, and open Cabinet XML Designer.
+2. Select a port, click **Test selected LEDs**, confirm. It should temporarily hand over the serial connection rather than fail with access denied.
+3. Click **Stop LED test** and verify the main window reconnected. Repeat with RGB order test.
+4. Open cabinet designer without a main connection, then test the LED port; it should still connect independently.
+5. Verify the large fonts, clickable regions, port markers and scroll behavior at common Windows scaling factors (100% and 200%).
+6. Confirm the graphic is recognizably a Virtual Pinball cabinet and compare the three styles.
+
+**Status:** source changes only. Windows compilation and physical-device regression checks are still required.
