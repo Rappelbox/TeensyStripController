@@ -333,6 +333,22 @@ public sealed class CabinetDesigner : Form {
    MessageBox.Show(this,"DOF cabinet configuration saved.\nNote: Validate against your installed DOF release before deploying.","Export");
   }
  }
+ void StartHardwareTest(){
+  ApplyInputs();ValidateAll();
+  if(ports[selected].Count<=0)throw new InvalidDataException("Enable this port and set an LED count first.");
+  if(tester!=null)StopHardwareTest();
+  if(MessageBox.Show(this,"Connect exclusively to "+comPort.Text.Trim().ToUpperInvariant()+
+    " and run a low-brightness moving-pixel test on physical port "+(selected+1)+"?\n"+
+    "Close DOF and disconnect Strip Studio from this COM port first.","LED hardware test",
+    MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
+  var p=ports[selected];
+  int stride=Math.Max(1,ports.Max(x=>x.Count));
+  tester=new CabinetHardwareTest(comPort.Text.Trim().ToUpperInvariant(),selected,stride,p.Count,p.Order,
+                                  selected==5?p.RingCount:0,selected==5&&!p.ParallelRings,
+                                  p.RingLeft,p.RingRight);
+  try{tester.Start();}catch{tester.Dispose();tester=null;throw;}
+ }
+ void StopHardwareTest(){if(tester!=null){try{tester.Dispose();}finally{tester=null;}}}
  void ExportStudioProfile(){
   ApplyInputs();ValidateAll();
   var config=new Port[10];
@@ -353,17 +369,17 @@ public sealed class CabinetDesigner : Form {
   }
  }
  sealed class CabinetView : Control {
-  public int Selected;public Action<int> OnPortClick;
+  public int Selected;public int Style;public Action<int> OnPortClick;
   public CabinetView(){DoubleBuffered=true;BackColor=Color.FromArgb(21,27,37);}
   static void Polygon(Graphics g,Brush brush,params PointF[] pts){g.FillPolygon(brush,pts);}
   protected override void OnPaint(PaintEventArgs e){
    base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
    float sx=ClientSize.Width/580f,sy=ClientSize.Height/510f;float scale=Math.Min(sx,sy);
    g.TranslateTransform((ClientSize.Width-580*scale)/2,(ClientSize.Height-510*scale)/2);g.ScaleTransform(scale,scale);
-   using(var side=new SolidBrush(Color.FromArgb(47,60,78)))
-   using(var top=new SolidBrush(Color.FromArgb(85,101,123)))
-   using(var glass=new SolidBrush(Color.FromArgb(16,30,44)))
-   using(var trim=new Pen(Color.FromArgb(150,160,178),2)){
+   using(var side=new SolidBrush(Style==1?Color.FromArgb(21,27,37):Style==2?Color.FromArgb(8,8,8):Color.FromArgb(47,60,78)))
+   using(var top=new SolidBrush(Style==1?Color.FromArgb(26,39,55):Style==2?Color.FromArgb(30,30,30):Color.FromArgb(85,101,123)))
+   using(var glass=new SolidBrush(Style==1?Color.FromArgb(18,30,43):Style==2?Color.FromArgb(10,10,10):Color.FromArgb(16,30,44)))
+   using(var trim=new Pen(Style==1?Color.Cyan:Style==2?Color.White:Color.FromArgb(150,160,178),Style==2?3:2)){
     // 45-degree cabinet: rear backbox, inclined playfield, body and undercab.
     Polygon(g,side,new PointF(204,45),new PointF(322,24),new PointF(366,56),new PointF(366,170),new PointF(204,196));
     Polygon(g,glass,new PointF(218,61),new PointF(323,43),new PointF(350,65),new PointF(350,157),new PointF(218,173));
@@ -373,6 +389,21 @@ public sealed class CabinetDesigner : Form {
     g.DrawPolygon(trim,new[]{new PointF(115,291),new PointF(345,187),new PointF(478,287),new PointF(236,389)});
     g.DrawLine(Pens.SteelBlue,160,290,242,350);g.DrawLine(Pens.SteelBlue,361,220,451,280);
     g.DrawLine(Pens.DimGray,245,389,240,452);g.DrawLine(Pens.DimGray,446,315,441,385);
+    if(Style==1){
+     using(var guide=new Pen(Color.FromArgb(100,50,190,220),1)){
+      guide.DashStyle=DashStyle.Dash;
+      for(int y=236;y<350;y+=15)g.DrawLine(guide,150,y,450,y);
+      g.DrawLine(guide,115,405,478,287);
+      g.DrawLine(guide,204,45,366,56);
+     }
+    }
+    if(Style==2){
+     using(var accent=new Pen(Color.Yellow,2)){
+      g.DrawLine(accent,115,291,236,389);
+      g.DrawLine(accent,345,187,478,287);
+      g.DrawRectangle(accent,218,61,132,95);
+     }
+    }
    }
    using(var f=new Font("Segoe UI",10,FontStyle.Bold))
    using(var small=new Font("Segoe UI",8))
