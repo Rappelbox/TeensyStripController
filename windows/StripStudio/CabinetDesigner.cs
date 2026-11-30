@@ -114,7 +114,7 @@ public sealed class CabinetDesigner : Form {
   order.SelectedIndexChanged+=(s,e)=>ApplyInputs();
   arrangement.SelectedIndexChanged+=(s,e)=>ApplyInputs();
   port1Mode.SelectedIndexChanged+=(s,e)=>{
-   if(loading||selected!=0)return;
+   if(loading||selected>=3)return;
    loading=true;
    try{if(port1Mode.SelectedIndex==0){width.Value=56;height.Value=8;leds.Value=448;}
        else if(port1Mode.SelectedIndex==1){width.Value=32;height.Value=16;leds.Value=512;}
@@ -134,8 +134,8 @@ public sealed class CabinetDesigner : Form {
    leds.Value=Math.Max(0,Math.Min(512,p.Count));
    width.Value=Math.Max(1,Math.Min(512,p.Width));height.Value=Math.Max(1,Math.Min(512,p.Height));
    order.SelectedItem=p.Order;arrangement.SelectedItem=p.Arrangement;
-   port1Mode.Enabled=selected==0;
-   if(selected==0)port1Mode.SelectedIndex=p.Width==56&&p.Height==8?0:p.Width==32&&p.Height==16?1:p.Width==16&&p.Height==16?2:3;
+   port1Mode.Enabled=selected<3;
+   if(selected<3)port1Mode.SelectedIndex=p.Width==56&&p.Height==8?0:p.Width==32&&p.Height==16?1:p.Width==16&&p.Height==16?2:3;
    bool matrix=selected<3;
    width.Enabled=matrix;height.Enabled=matrix;
    info.Text=matrix?"Matrix: width x height must equal the LED count when active. The HD module dimensions are provisional and editable.":
@@ -188,11 +188,24 @@ public sealed class CabinetDesigner : Form {
   if(e==null)Field(d,parent,key,value);else e.InnerText=value;
  }
  void AddToy(XmlDocument d,XmlElement toys,int number,string label,int w,int h,string direction,string rgb,int first,string existingName){
-  var e=d.CreateElement("LedStrip");toys.AppendChild(e);
-  Field(d,e,"Name",existingName??("GGS Port "+number+" - "+label));
-  Field(d,e,"Width",w.ToString());Field(d,e,"Height",h.ToString());
-  Field(d,e,"LedStripArrangement",direction);Field(d,e,"ColorOrder",rgb);
-  Field(d,e,"FirstLedNumber",first.ToString());Field(d,e,"OutputControllerName",selectedController);
+  XmlElement e=null;
+  // Preserve custom properties such as brightness and gamma on user-imported LedStrip toys.
+  if(source!=null&&existingName!=null){
+   var original=source.DocumentElement.SelectNodes("*[local-name()='Toys']/*[local-name()='LedStrip']");
+   foreach(XmlNode node in original){
+    var name=node.SelectSingleNode("*[local-name()='Name']");
+    var owner=node.SelectSingleNode("*[local-name()='OutputControllerName']");
+    if(name!=null&&owner!=null&&name.InnerText==existingName&&owner.InnerText==selectedController){
+     e=(XmlElement)d.ImportNode(node,true);break;
+    }
+   }
+  }
+  if(e==null)e=d.CreateElement("LedStrip");
+  toys.AppendChild(e);
+  Put(d,e,"Name",existingName??("GGS Port "+number+" - "+label));
+  Put(d,e,"Width",w.ToString());Put(d,e,"Height",h.ToString());
+  Put(d,e,"LedStripArrangement",direction);Put(d,e,"ColorOrder",rgb);
+  Put(d,e,"FirstLedNumber",first.ToString());Put(d,e,"OutputControllerName",selectedController);
  }
  static XmlElement RequiredChild(XmlDocument d,XmlElement parent,string name){foreach(XmlNode node in parent.ChildNodes)if(node is XmlElement&&node.LocalName==name)return (XmlElement)node;var e=d.CreateElement(name);parent.AppendChild(e);return e;}
  static XmlElement FindNamed(XmlElement parent,string type,string name){
