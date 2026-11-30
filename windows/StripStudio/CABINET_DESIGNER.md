@@ -127,3 +127,43 @@ The active click region is outlined in gold, while mouse-over highlights use cya
 7. Launch COM hardware test both from a previously connected main window and from a disconnected state.
 
 **Windows compilation and user hardware verification are still pending.**
+
+## DOF logical HD matrix correction (2026-11-30)
+
+**Binding requirement:** The HD matrix spanning Teensy outputs 1–3 is **one DOF LedStrip toy**, not three independent DOF matrix toys. The DOF output controller splits the **packed source buffer** into physical port data lengths according to `NumberOfLedsStrip1`, `NumberOfLedsStrip2`, and `NumberOfLedsStrip3`.
+
+Example: **96×16 = 1,536 pixels** on three 32×16 physical modules:
+
+| Output | Source LED range | LEDs |
+|---|---:|---:|
+| Port 1 | 1–512 | 512 |
+| Port 2 | 513–1,024 | 512 |
+| Port 3 | 1,025–1,536 | 512 |
+
+The DOF XML must have:
+- `TeensyStripController/NumberOfLedsStrip1` = 512
+- `NumberOfLedsStrip2` = 512
+- `NumberOfLedsStrip3` = 512
+- **Exactly one** matching DOF `LedStrip` with `Width=96`, `Height=16`, and `FirstLedNumber=1`.
+- By default `LedStripArrangement=TopDownAlternateLeftRight` (column-first serpentine), matching the 32 columns of each 32×16 physical panel. Other arrangements are user-selectable for alternate wiring.
+
+**Why column-first matters:** The DOF `LedStrip.cs` mapping for `TopDownAlternateLeftRight` calculates `LedNr = Height*X + (even X ? Y : Height-1-Y)`. For columns X=0–31 this yields 0–511, X=32–63 yields 512–1,023, and X=64–95 yields 1,024–1,535. That exactly matches the contiguous Teensy output segments. With a row-first order (`LeftRightTopDown`), three 512-LED ports generally **would not** correspond to three adjacent 32×16 physical panels.
+
+The designer now offers 56×8 legacy, 32×16 HD modules (1–3), 16×16 HD modules (1–3), or custom segment geometry. Physical ports 1–3 are still clickable individually for port hardware tests, but DOF exports a single combined matrix toy. Color order and matrix scan arrangement are shared across the three segments for this representation. Port-specific reversed wiring may require a different physical arrangement or an additional mapping feature.
+
+**General `FirstLedNumber` fix:** DOF packs source LEDs by configured output length. The next output's first LED is calculated as `1 + sum(NumberOfLedsStrip preceding)`, **not** `1 + portIndex*maxConfiguredPortLength` as used in an earlier preview. This also fixes addresses after unused or shorter output ports.
+
+**Import behavior:** A pre-existing DOF `LedStrip Width=96 Height=16` at `FirstLedNumber=1` is read as one matrix and distributed into the physical port segment editors. Independently named prior per-port toys are adopted when mapping is unambiguous. Other controllers and toys are preserved. Complex and inconsistent mappings are not overwritten automatically.
+
+Example XML: `windows/StripStudio/examples/cabinet-HD96x16.example.xml`.
+
+### Matrix regression checks
+1. Select **HD 32×16 modules**, **3 modules**. Verify 96×16 = 1,536.
+2. Select each physical port 1–3; the segment range readout must be 1–512, 513–1,024, 1,025–1,536.
+3. Export `cabinet.xml`. Confirm one `LedStrip Width=96 Height=16 FirstLedNumber=1`, and NumberOfLedsStrip1–3 all 512.
+4. Set port 4 to e.g. 150 LEDs. Its `LedStrip` must start at 1,537 (not a fixed-stride formula).
+5. Round-trip a 96×16 existing cabinet.xml, change a parameter and export without creating duplicate matrix toys.
+6. Verify three 16×16 modules combine to one 48×16 DOF toy with per-port counts 256 each.
+7. Test a rendered matrix effect and moving LED with actual Teensy hardware to confirm physical orientation for the installed panels.
+
+**Test status:** Source-level logic and the 96×16 column-first address arithmetic have been checked. Windows compile, DOF runtime XML loading and physical wiring still require end-to-end testing.
