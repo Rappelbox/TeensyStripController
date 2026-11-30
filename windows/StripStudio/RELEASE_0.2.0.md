@@ -50,3 +50,23 @@ Supported kinds: `Color`, `Shift`, `Flicker`, `Fade`, `Chase`, `Wave`. Speed 1�
 6. Test with hardware before merging into the production branch.
 
 **Status**: source implementation, not yet verified by a Windows compiler or physical Teensy.
+
+## DOF implementation increment (November 30, 2026)
+
+- Source reference: `Rappelbox/DirectOutput`, `DirectOutput/FX/MatrixFX/`.
+- Added **DOF Matrix Plasma** with the core original DOF plasma position equation (30 ms step timing) and original blue/olive blending colors. It is an adaptation for live preview, not full DOF runtime parity.
+- Changed Matrix Shift movement speed semantics to DOF-style percent-of-effect-area per second. Reverse direction supported.
+- Added Flicker density and duration controls; note that the current per-pixel deterministic flicker scheduler is **not the original DOF random-object scheduler**.
+- In **DOF Effects**, users can adjust Speed (1–10000), Density (0–100%), Plasma Scale (1–1000), Flicker min/max time (1–60000 ms), Reverse and Effect color. These values apply to the selected effect in the running session and may be saved by exporting its XML. Built-in presets are reset when reopening the program.
+- Defaults: DOF Shift 200; DOF Plasma speed 100, scale 100, density 100.
+- GIF, bitmap, shape, trigger/event playback, source-accurate DOF composition and general INI import remain outside this increment.
+
+### Regression checklist
+
+1. On Windows run `Start.cmd` after deleting the previously compiled `StripStudio-0.2.0.exe` so both C# sources are recompiled.
+2. Select **DOF Effects**, choose **DOF Matrix Plasma**, and click **Play selected**. The tab should remain selected; the preview should animate.
+3. Try Shift direction/reverse and speed; Flicker density 0 vs 100; Plasma density and scale.
+4. Export an effect preset, give it a unique ID, install it, select and remove it.
+5. Recheck ordinary playback, matrix physical path, disconnect, All off, GIF and 8/16 pixel text.
+
+Compilation and connected-hardware testing are not yet independently verified for this incremental change.
