@@ -50,3 +50,31 @@ A previously opened cabinet.xml retains non-GGS controllers, toys and other sett
 7. Save a separate local profile, import it in Strip Studio, and confirm port orientation and RGB order on the physical controller.
 
 **Status:** source changes committed in feature branch, no independent Windows compile/DOF integration or hardware certification yet.
+
+## Cabinet designer extension: HD modules, speakers, custom layouts
+
+- Port 1 matrix presets: 56×8 (448 LEDs), 32×16 (512), 16×16 (256), plus freely editable dimensions.
+- Ports 2 and 3 allow 32×16, 16×16 or any valid width×height within 512.
+- Three technical styles: shaded, blueprint wireframe and high-contrast. Load an external PNG/JPG/BMP drawing as the background for further visual A/B testing; clickable overlays remain at the same coordinates.
+- Port 6 Speaker Rings: user-selectable **48**, **57**, **60** or custom LED count per ring, always identical physical size. Choose serial (N×2 physical LEDs, two independent logical sections) or parallel (N physical LED addresses, mirrored data). Serial rings have independent forward/reverse mapping; parallel rings **cannot** have independent software direction because the data line is shared.
+- Port 6 must explicitly be enabled. For example, serial two×60 uses 120 addresses and parallel two×60 uses 60.
+- Ports 7 Backbox and 8 Undercab create **two separate LedStrip toys** with nonoverlapping physical controller offsets, rather than sharing a single DOF physical output.
+- Existing custom cabinet.xml files: choose an existing `TeensyStripController` entry. Recognized LED toys are associated with the relevant physical output based on `FirstLedNumber` and the controller stride; their parameters are editable. Imported non-LED or other-controller toys stay unchanged. Review adopted names before export.
+- Test selected LEDs: moving low-brightness white pixel on the chosen physical output (exclusive COM port).
+- Test RGB order: one moving LED cycles red, green and blue at reduced brightness.
+- Stop test always attempts black and releases the COM port. Close DOF and disconnect Studio before testing.
+
+### Important DOF Config Tool boundary
+
+The DOF Config Tool's available labels/effect assignments cannot be changed by cabinet.xml alone. Backbox and Undercab **are separate physical outputs in the exported cabinet.xml**, but table/DOF Config Tool effect assignments may still need separate mapping or a shared event mapped to both LED toys. It is not safe to manufacture a second "Undercab" port in the remote Config Tool through XML. The tool does not silently duplicate DOF Config Tool effects.
+
+### Test cases still required
+
+1. Fresh XML with Backbox (port 7) and Undercab (port 8) and inspect separate `FirstLedNumber` ranges.
+2. Speaker serial 48/57/60/custom and parallel 48/57/60/custom; inspect width, count, reverse direction and overlaps.
+3. Import a user-provided cabinet.xml, change a custom controller/toy, export and diff unrelated XML nodes.
+4. Choose 16×16 and 32×16 modules, validate 512-per-port bound.
+5. Switch three vector styles and overlay a custom drawing with hotspots.
+6. Hardware tests only with DOF and normal Studio serial output disconnected.
+
+**No physical device or Windows compiler was available in the authoring environment.** All new functionality remains an unverified development build until Windows testing.
