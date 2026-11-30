@@ -7,17 +7,17 @@ using System.Windows.Forms;
 public sealed class CabinetHardwareTest : IDisposable {
  readonly string comPort,order,leftDirection,rightDirection;
  readonly int selected,stride,count,ringCount;
- readonly bool serialRings;
+ readonly bool serialRings,rgbTest;
  readonly Link link=new Link();
  readonly Timer timer=new Timer();
  byte[] packet;
  int frame;
  bool started;
  public CabinetHardwareTest(string comPort,int selected,int stride,int count,string order,
-                            int ringCount,bool serialRings,string leftDirection,string rightDirection){
+                            int ringCount,bool serialRings,string leftDirection,string rightDirection,bool rgbTest){
   this.comPort=comPort;this.selected=selected;this.stride=stride;this.count=count;
   this.order=order;this.ringCount=ringCount;this.serialRings=serialRings;
-  this.leftDirection=leftDirection;this.rightDirection=rightDirection;
+  this.leftDirection=leftDirection;this.rightDirection=rightDirection;this.rgbTest=rgbTest;
   timer.Interval=90;timer.Tick+=(s,e)=>NextFrame();
  }
  public void Start(){
@@ -46,8 +46,11 @@ public sealed class CabinetHardwareTest : IDisposable {
    }else if(selected==5&&leftDirection=="Reverse")pixel=count-1-pixel;
    // Other outputs are lit in physical data order to identify LED 1 and verify wiring.
    int location=5+3*(selected*stride+pixel);
-   // 20% white reduces current draw and permits safe direction inspection.
-   for(int k=0;k<3;k++)packet[location+k]=51;
+   // Test one LED at reduced power: white chase or R/G/B cycling.
+   if(rgbTest){
+    int channel=(frame/11)%3;
+    for(int k=0;k<3;k++)packet[location+k]=(byte)(order[k]=="RGB"[channel]?51:0);
+   }else for(int k=0;k<3;k++)packet[location+k]=51;
    link.Show(packet);
   }catch(Exception ex){
    Dispose();
