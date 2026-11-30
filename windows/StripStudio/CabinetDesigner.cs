@@ -104,7 +104,7 @@ public sealed class CabinetDesigner : Form {
   Label(settings,"Existing Teensy controller");SetupCombo(controllerChoice,new[]{"GGS Teensy Controller"},270);settings.Controls.Add(controllerChoice);
   controllerChoice.SelectedIndexChanged+=(s,e)=>{if(!loading&&source!=null)LoadExistingController();};
   Label(settings,"Logical DOF matrix across ports 1–3");
-  SetupCombo(port1Mode,new[]{"Legacy 56×8 (port 1)","HD 32×16 modules","HD 16×16 modules","Custom matrix segments"},290);
+  SetupCombo(port1Mode,new[]{"Legacy 56×8 (port 1)","HD 32×16 modules (96×16 with 3)","HD 16×16 modules","Custom matrix segments"},290);
   settings.Controls.Add(port1Mode);
   Label(settings,"Number of HD modules (left to right)");
   SetupNum(matrixSegments,1,3,95);matrixSegments.Value=3;settings.Controls.Add(matrixSegments);
@@ -159,7 +159,13 @@ public sealed class CabinetDesigner : Form {
   height.ValueChanged+=(s,e)=>ApplyInputs();
   order.SelectedIndexChanged+=(s,e)=>ApplyInputs();
   arrangement.SelectedIndexChanged+=(s,e)=>ApplyInputs();
-  port1Mode.SelectedIndexChanged+=(s,e)=>ApplyMatrixPreset();
+  port1Mode.SelectedIndexChanged+=(s,e)=>{
+   if(!loading&&(port1Mode.SelectedIndex==1||port1Mode.SelectedIndex==2)&&
+      ports[0].Count==448&&ports[1].Count==0&&ports[2].Count==0){
+    loading=true;try{matrixSegments.Value=3;}finally{loading=false;}
+   }
+   ApplyMatrixPreset();
+  };
   matrixSegments.ValueChanged+=(s,e)=>ApplyMatrixPreset();
  }
  static void Label(FlowLayoutPanel target,string text){target.Controls.Add(new Label{Text=text,AutoSize=true,Margin=new Padding(5,14,5,4)});}
@@ -267,6 +273,10 @@ public sealed class CabinetDesigner : Form {
   int h=mode==0?8:16;
   int count=mode==0?1:(int)matrixSegments.Value;
   string rgb=ports[0].Order,direction=ports[0].Arrangement;
+  // A column-first scan keeps a 32x16 module's 512 LEDs contiguous in
+  // a 96x16 global matrix (column-first: 32 columns x 16 rows = 512).
+  // Physical panel orientation may require choosing another arrangement.
+  if(mode!=0&&direction=="LeftRightAlternateTopDown")direction="TopDownAlternateLeftRight";
   for(int i=0;i<3;i++){
    ports[i].Width=i<count?w:1;
    ports[i].Height=i<count?h:1;
