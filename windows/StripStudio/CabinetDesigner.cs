@@ -26,7 +26,10 @@ public sealed class CabinetDesigner : Form {
   public int RingCount=48;public bool ParallelRings;public string RingLeft="Forward",RingRight="Forward";
  }
  readonly PortConfig[] ports=new PortConfig[10];
- readonly CabinetView cabinet=new CabinetView();
+ readonly CabinetArtworkView cabinet=new CabinetArtworkView();
+ readonly ComboBox cabinetArt=new ComboBox(),portPicker=new ComboBox();
+ readonly Label artworkHint=new Label();
+ readonly Panel artworkArea=new Panel();
  readonly NumericUpDown leds=new NumericUpDown(),width=new NumericUpDown(),height=new NumericUpDown();
  readonly ComboBox order=new ComboBox(),arrangement=new ComboBox(),port1Mode=new ComboBox(),drawingStyle=new ComboBox();
  readonly ComboBox ringWiring=new ComboBox(),ringLeft=new ComboBox(),ringRight=new ComboBox(),ringPreset=new ComboBox(),controllerChoice=new ComboBox();
@@ -61,17 +64,38 @@ public sealed class CabinetDesigner : Form {
   root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
   root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
   Controls.Add(root);
-  cabinet.Dock=DockStyle.Fill;cabinet.OnPortClick=SelectPort;root.Controls.Add(cabinet,0,0);
+  artworkArea.Dock=DockStyle.Fill;root.Controls.Add(artworkArea,0,0);
+  var imageHeader=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,WrapContents=true,Padding=new Padding(8)};
+  artworkArea.Controls.Add(imageHeader);
+  var imageLabel=new Label{Text="Cabinet view",AutoSize=true,Margin=new Padding(6,10,8,2)};imageHeader.Controls.Add(imageLabel);
+  cabinetArt.DropDownStyle=ComboBoxStyle.DropDownList;cabinetArt.Width=350;
+  cabinetArt.Items.AddRange(new object[]{"F1 – White studio","F1 – Black studio","F3 – White studio","F3 – Black studio","Custom image"});
+  imageHeader.Controls.Add(cabinetArt);
+  artworkHint.AutoSize=true;artworkHint.ForeColor=Color.DarkSlateGray;artworkHint.Margin=new Padding(10,10,2,2);
+  imageHeader.Controls.Add(artworkHint);
+  cabinet.Dock=DockStyle.Fill;artworkArea.Controls.Add(cabinet);cabinet.BringToFront();
+  cabinet.OnPortClick=SelectPort;
+  cabinetArt.SelectedIndexChanged+=(sender,args)=>{
+   if(cabinetArt.SelectedIndex<0||cabinetArt.SelectedIndex==4)return;
+   SelectArtwork(cabinetArt.SelectedIndex);
+  };
+  cabinetArt.SelectedIndex=0;
   var right=new Panel{Dock=DockStyle.Fill,AutoScroll=true};root.Controls.Add(right,1,0);
   var settings=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(6)};
   right.Controls.Add(settings);
   chosen.Font=new Font(Font,FontStyle.Bold);chosen.AutoSize=true;settings.Controls.Add(chosen);
+  Label(settings,"Select output");
+  portPicker.DropDownStyle=ComboBoxStyle.DropDownList;portPicker.Width=370;
+  for(int i=0;i<Names.Length;i++)portPicker.Items.Add("Port "+(i+1)+" – "+Names[i]);
+  settings.Controls.Add(portPicker);
+  portPicker.SelectedIndexChanged+=(sender,args)=>{if(!loading&&portPicker.SelectedIndex>=0&&portPicker.SelectedIndex!=selected)SelectPort(portPicker.SelectedIndex);};
   Label(settings,"Click a numbered hotspot to configure its output.");
   Label(settings,"Ports 1–3 Matrix   |   4–5 Playfield   |   6 Speaker rings");
   Label(settings,"7 Backbox   |   8 Undercab   |   9–10 Reserved");
   Label(settings,"Cabinet name");cabName.Width=270;cabName.Text="My Virtual Pinball";settings.Controls.Add(cabName);
   Label(settings,"Teensy COM port (DOF)");comPort.Width=125;comPort.Text="COM3";settings.Controls.Add(comPort);
-  Label(settings,"Cabinet drawing");SetupCombo(drawingStyle,new[]{"Technical shaded","Technical wireframe","Technical high contrast"},260);settings.Controls.Add(drawingStyle);
+  // Legacy CAD styling remains available for external custom drawings.
+  SetupCombo(drawingStyle,new[]{"Technical shaded","Technical wireframe","Technical high contrast"},260);
   drawingStyle.SelectedIndexChanged+=(s,e)=>{cabinet.Style=drawingStyle.SelectedIndex;cabinet.Invalidate();};
   Label(settings,"Existing Teensy controller");SetupCombo(controllerChoice,new[]{"GGS Teensy Controller"},270);settings.Controls.Add(controllerChoice);
   controllerChoice.SelectedIndexChanged+=(s,e)=>{if(!loading&&source!=null)LoadExistingController();};
@@ -94,8 +118,8 @@ public sealed class CabinetDesigner : Form {
   info.AutoSize=true;info.MaximumSize=new Size(540,0);info.ForeColor=Color.DarkSlateGray;settings.Controls.Add(info);
   var bar=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
   root.Controls.Add(bar,0,1);root.SetColumnSpan(bar,2);
-  AddButton(bar,"Load drawing PNG",LoadDrawing);
-  AddButton(bar,"Default drawing",delegate{cabinet.ClearCustomImage();});
+  AddButton(bar,"Load custom drawing",LoadDrawing);
+  AddButton(bar,"Restore selected artwork",delegate{if(cabinetArt.SelectedIndex>=0&&cabinetArt.SelectedIndex<4)SelectArtwork(cabinetArt.SelectedIndex);});
   AddButton(bar,"Open existing cabinet.xml",OpenXml);
   AddButton(bar,"Export / merge cabinet.xml",ExportXml);
   AddButton(bar,"Save Strip Studio profile",ExportStudioProfile);
@@ -149,11 +173,38 @@ public sealed class CabinetDesigner : Form {
  static void SetupNum(NumericUpDown n,int min,int max,int w){n.Minimum=min;n.Maximum=max;n.Width=w;}
  static void SetupCombo(ComboBox c,string[] values,int w){c.DropDownStyle=ComboBoxStyle.DropDownList;c.Width=w;c.Items.AddRange(values);if(c.Items.Count>0)c.SelectedIndex=0;}
  void AddButton(FlowLayoutPanel row,string title,Action action){var b=new Button{Text=title,AutoSize=true,Height=34};row.Controls.Add(b);b.Click+=(s,e)=>{try{action();}catch(Exception ex){MessageBox.Show(this,ex.Message,"Cabinet Configurator",MessageBoxButtons.OK,MessageBoxIcon.Warning);}};}
- void SelectPort(int index){ApplyInputs();selected=index;cabinet.Selected=index;LoadInputs();cabinet.Invalidate();}
+ void SelectArtwork(int index){
+  string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Assets","Cabinets");
+  try{
+   if(cabinet.LoadAsset(index,folder)){
+    artworkHint.Text="Click a numbered port.";
+    artworkHint.ForeColor=Color.DarkGreen;
+   }else{
+    artworkHint.Text="Artwork missing: extract the Cabinet Artwork Pack into Assets\\Cabinets.";
+    artworkHint.ForeColor=Color.DarkRed;
+    cabinet.ClearCustomImage();
+   }
+  }catch(Exception ex){
+   artworkHint.Text="Cannot load image: "+ex.Message;
+   artworkHint.ForeColor=Color.DarkRed;
+  }
+ }
+ void SelectPort(int index){
+  if(index<0||index>=10)return;
+  ApplyInputs();selected=index;cabinet.Selected=index;LoadInputs();
+  loading=true;try{portPicker.SelectedIndex=index;}finally{loading=false;}
+  cabinet.Invalidate();
+  // Focus the most relevant editable field and scroll it into view automatically.
+  BeginInvoke(new Action(delegate{
+   Control input=selected==5?(Control)ringCount:(Control)leds;
+   if(!input.IsDisposed&&input.Visible&&input.CanFocus)input.Focus();
+  }));
+ }
  void LoadInputs(){
   loading=true;
   try{
    var p=ports[selected];chosen.Text="PORT "+(selected+1)+"  |  "+Names[selected];
+   if(portPicker.SelectedIndex!=selected)portPicker.SelectedIndex=selected;
    leds.Value=Math.Max(0,Math.Min(512,p.Count));
    width.Value=Math.Max(1,Math.Min(512,p.Width));height.Value=Math.Max(1,Math.Min(512,p.Height));
    order.SelectedItem=p.Order;arrangement.SelectedItem=p.Arrangement;
@@ -390,7 +441,9 @@ public sealed class CabinetDesigner : Form {
    using(var stream=File.OpenRead(dlg.FileName))
    using(var image=Image.FromStream(stream)){
     if(image.Width>4096||image.Height>4096)throw new InvalidDataException("Drawing must not exceed 4096 pixels per side.");
-    cabinet.SetCustomImage(new Bitmap(image));
+    cabinet.SetCustomImage(new Bitmap(image));cabinetArt.SelectedIndex=4;
+    artworkHint.Text="Custom image: uses the F1 hotspot layout; check accuracy before editing.";
+    artworkHint.ForeColor=Color.DarkOrange;
    }
   }
  }
