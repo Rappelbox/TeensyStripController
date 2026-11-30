@@ -35,6 +35,10 @@ public sealed class CabinetDesigner : Form {
  readonly CheckBox ringEnabled=new CheckBox();
  readonly Panel ringPanel=new Panel();
  CabinetHardwareTest tester;
+ readonly Func<bool> releaseStudioPort;
+ readonly Action<bool> restoreStudioPort;
+ readonly Func<string> activeStudioPort;
+ bool restoreAfterTest;
  readonly TextBox comPort=new TextBox(),cabName=new TextBox();
  readonly Label chosen=new Label(),info=new Label();
  XmlDocument source;
@@ -43,15 +47,17 @@ public sealed class CabinetDesigner : Form {
  string selectedController=ControllerName;
  int selected;
  bool loading;
- public CabinetDesigner(){
-  Text="GGS | Interactive DOF Cabinet Configurator";Width=1120;Height=740;MinimumSize=new Size(880,620);Font=new Font("Segoe UI",9);
+ public CabinetDesigner(Func<bool> releaseStudioPort,Action<bool> restoreStudioPort,Func<string> activeStudioPort){
+  this.releaseStudioPort=releaseStudioPort;this.restoreStudioPort=restoreStudioPort;this.activeStudioPort=activeStudioPort;
+  Text="GGS | Interactive DOF Cabinet Configurator";Width=1520;Height=950;MinimumSize=new Size(1080,720);
+  Font=new Font("Segoe UI",18);AutoScaleMode=AutoScaleMode.None;WindowState=FormWindowState.Maximized;
   for(int i=0;i<10;i++)ports[i]=new PortConfig();
   ports[0].Count=448;ports[0].Width=56;ports[0].Height=8;ports[0].Arrangement="LeftRightAlternateTopDown";
   for(int i=1;i<=2;i++){ports[i].Width=32;ports[i].Height=16;}
   for(int i=3;i<10;i++){ports[i].Width=1;ports[i].Height=1;}
   var root=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=2,Padding=new Padding(8)};
-  root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,66));
-  root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,34));
+  root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,60));
+  root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,40));
   root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
   root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
   Controls.Add(root);
@@ -61,7 +67,8 @@ public sealed class CabinetDesigner : Form {
   right.Controls.Add(settings);
   chosen.Font=new Font(Font,FontStyle.Bold);chosen.AutoSize=true;settings.Controls.Add(chosen);
   Label(settings,"Click a numbered hotspot to configure its output.");
-  Label(settings,"1  Matrix 56x8 / HD module 1\n2  HD matrix module 2\n3  HD matrix module 3\n4  Playfield left\n5  Playfield right\n6  Speaker rings\n7  Backbox\n8  Undercab\n9  Reserved\n10 Reserved");
+  Label(settings,"Ports 1–3 Matrix   |   4–5 Playfield   |   6 Speaker rings");
+  Label(settings,"7 Backbox   |   8 Undercab   |   9–10 Reserved");
   Label(settings,"Cabinet name");cabName.Width=270;cabName.Text="My Virtual Pinball";settings.Controls.Add(cabName);
   Label(settings,"Teensy COM port (DOF)");comPort.Width=125;comPort.Text="COM3";settings.Controls.Add(comPort);
   Label(settings,"Cabinet drawing");SetupCombo(drawingStyle,new[]{"Technical shaded","Technical wireframe","Technical high contrast"},260);settings.Controls.Add(drawingStyle);
@@ -75,7 +82,7 @@ public sealed class CabinetDesigner : Form {
   Label(settings,"RGB channel sequence");SetupCombo(order,Orders,155);settings.Controls.Add(order);
   Label(settings,"LED direction / wiring order");SetupCombo(arrangement,Arrangements,260);settings.Controls.Add(arrangement);
   Label(settings,"Speaker rings (port 6)");
-  ringPanel.Width=295;ringPanel.Height=225;settings.Controls.Add(ringPanel);
+  ringPanel.Width=560;ringPanel.Height=460;settings.Controls.Add(ringPanel);
   var ringSettings=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};ringPanel.Controls.Add(ringSettings);
   ringEnabled.Text="Enable speaker rings";ringEnabled.AutoSize=true;ringSettings.Controls.Add(ringEnabled);
   Label(ringSettings,"Wiring");SetupCombo(ringWiring,new[]{"Serial (one after the other)","Parallel (same data)"},260);ringSettings.Controls.Add(ringWiring);
@@ -83,8 +90,8 @@ public sealed class CabinetDesigner : Form {
   SetupNum(ringCount,1,256,80);ringSettings.Controls.Add(ringCount);
   Label(ringSettings,"Left ring direction");SetupCombo(ringLeft,new[]{"Forward","Reverse"},125);ringSettings.Controls.Add(ringLeft);
   Label(ringSettings,"Right ring direction");SetupCombo(ringRight,new[]{"Forward","Reverse"},125);ringSettings.Controls.Add(ringRight);
-  ringHelp.AutoSize=true;ringHelp.MaximumSize=new Size(270,0);ringHelp.ForeColor=Color.Maroon;ringSettings.Controls.Add(ringHelp);
-  info.AutoSize=true;info.MaximumSize=new Size(285,0);info.ForeColor=Color.DarkSlateGray;settings.Controls.Add(info);
+  ringHelp.AutoSize=true;ringHelp.MaximumSize=new Size(540,0);ringHelp.ForeColor=Color.Maroon;ringSettings.Controls.Add(ringHelp);
+  info.AutoSize=true;info.MaximumSize=new Size(540,0);info.ForeColor=Color.DarkSlateGray;settings.Controls.Add(info);
   var bar=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
   root.Controls.Add(bar,0,1);root.SetColumnSpan(bar,2);
   AddButton(bar,"Load drawing PNG",LoadDrawing);
@@ -99,6 +106,10 @@ public sealed class CabinetDesigner : Form {
   FormClosing+=(s,e)=>{StopHardwareTest();cabinet.ClearCustomImage();};
   cabinet.Selected=0;
   selected=0;LoadInputs();
+  // Scale all text, input sizes and buttons approximately 200% against the original 9pt UI.
+  ScaleEditor(root);
+  var active=activeStudioPort==null?null:activeStudioPort();
+  if(!String.IsNullOrWhiteSpace(active))comPort.Text=active;
   ringEnabled.CheckedChanged+=(s,e)=>ApplyInputs();
   ringPreset.SelectedIndexChanged+=(s,e)=>{
    if(loading||selected!=5)return;
@@ -122,7 +133,19 @@ public sealed class CabinetDesigner : Form {
    finally{loading=false;}ApplyInputs();
   };
  }
- static void Label(FlowLayoutPanel target,string text){target.Controls.Add(new Label{Text=text,AutoSize=true,Margin=new Padding(3,10,3,2)});}
+ static void Label(FlowLayoutPanel target,string text){target.Controls.Add(new Label{Text=text,AutoSize=true,Margin=new Padding(5,14,5,4)});}
+ static void ScaleEditor(Control c){
+  foreach(Control child in c.Controls){
+   if(child is Button){child.Height=Math.Max(60,child.Height*2);child.Font=new Font("Segoe UI",18);}
+   if(child is TextBox||child is NumericUpDown||child is ComboBox){
+    child.Font=new Font("Segoe UI",18);
+    child.Width=Math.Max(child.Width*2,185);
+    child.Height=Math.Max(child.Height,43);
+   }
+   if(child is Label||child is CheckBox)child.Font=new Font("Segoe UI",18,child.Font.Style);
+   ScaleEditor(child);
+  }
+ }
  static void SetupNum(NumericUpDown n,int min,int max,int w){n.Minimum=min;n.Maximum=max;n.Width=w;}
  static void SetupCombo(ComboBox c,string[] values,int w){c.DropDownStyle=ComboBoxStyle.DropDownList;c.Width=w;c.Items.AddRange(values);if(c.Items.Count>0)c.SelectedIndex=0;}
  void AddButton(FlowLayoutPanel row,string title,Action action){var b=new Button{Text=title,AutoSize=true,Height=34};row.Controls.Add(b);b.Click+=(s,e)=>{try{action();}catch(Exception ex){MessageBox.Show(this,ex.Message,"Cabinet Configurator",MessageBoxButtons.OK,MessageBoxIcon.Warning);}};}
@@ -382,12 +405,30 @@ public sealed class CabinetDesigner : Form {
     MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
   var p=ports[selected];
   int stride=Math.Max(1,ports.Max(x=>x.Count));
-  tester=new CabinetHardwareTest(comPort.Text.Trim().ToUpperInvariant(),selected,stride,p.Count,p.Order,
+  // The main studio is allowed to be connected. Transfer serial ownership before opening
+  // a dedicated test link, then restore its connection when the test ends.
+  bool wasConnected=false;
+  try{
+   if(releaseStudioPort!=null)wasConnected=releaseStudioPort();
+   restoreAfterTest=wasConnected;
+   tester=new CabinetHardwareTest(comPort.Text.Trim().ToUpperInvariant(),selected,stride,p.Count,p.Order,
                                   selected==5?p.RingCount:0,selected==5&&!p.ParallelRings,
                                   p.RingLeft,p.RingRight,rgbTest);
-  try{tester.Start();}catch{tester.Dispose();tester=null;throw;}
+   tester.Start();
+  }catch{
+   if(tester!=null){tester.Dispose();tester=null;}
+   RestoreStudio();
+   throw;
+  }
  }
- void StopHardwareTest(){if(tester!=null){try{tester.Dispose();}finally{tester=null;}}}
+ void RestoreStudio(){
+  bool reconnect=restoreAfterTest;restoreAfterTest=false;
+  if(reconnect&&restoreStudioPort!=null)restoreStudioPort(true);
+ }
+ void StopHardwareTest(){
+  try{if(tester!=null){tester.Dispose();tester=null;}}
+  finally{RestoreStudio();}
+ }
  void ExportStudioProfile(){
   ApplyInputs();ValidateAll();
   var config=new Port[10];
