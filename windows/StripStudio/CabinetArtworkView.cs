@@ -97,7 +97,7 @@ public sealed class CabinetArtworkView : Control {
   }
  }
  int Hit(Point pt){
-  if(artwork==null||!imageBox.Contains(pt))return -1;
+  if(artwork==null||!imageBox.Contains(pt.X,pt.Y))return -1;
   float x=(pt.X-imageBox.X)/imageBox.Width*836f;
   float y=(pt.Y-imageBox.Y)/imageBox.Height*941f;
   for(int i=0;i<10;i++)if(ActiveZones[i].Contains(x,y))return i;
