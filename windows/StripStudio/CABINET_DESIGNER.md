@@ -1,0 +1,52 @@
+# Interactive Virtual Pinball Cabinet Configurator (preview)
+
+Open **Port layout → Cabinet XML Designer** in Strip Studio 0.2.0.
+
+## Ports (fixed physical order)
+
+| Port | Function | Initial LED count |
+|---|---|---:|
+| 1 | Matrix 56×8 or HD matrix module 1 | 448 (legacy) |
+| 2 | HD matrix module 2 | 0 |
+| 3 | HD matrix module 3 | 0 |
+| 4 | Playfield strip left | 0 |
+| 5 | Playfield strip right | 0 |
+| 6 | Speaker rings | 0 |
+| 7 | Backbox | 0 |
+| 8 | Undercab | 0 |
+| 9 | Reserved | 0 |
+| 10 | Reserved | 0 |
+
+Click a numbered hotspot on the angled cabinet drawing. The selected port's settings appear on the right. Set its LED count, RGB sequence, and physical direction. For matrix ports 1–3, set width and height, including the 56×8 / proposed 32×16 preset on port 1. **32×16 is a provisional HD-module dimension**; edit it if your panel is different. Maximum is **512 physical LEDs per port**, matching this project's current Teensy firmware.
+
+## Export and import
+
+- **Open existing cabinet.xml**: read the file without modifying it.
+- **Export / merge cabinet.xml**: write a new DOF cabinet file or merge into the opened one.
+- **Save Strip Studio profile**: write the local testing program's separate `Port[]` XML profile, for use with its existing Import profile action.
+- **Validate**: check port limits and matrix dimensions.
+
+The DOF XML creates or refreshes one **TeensyStripController** named `GGS Teensy Controller` and up to ten **LedStrip** toys owned by this configurator. A numbered DOF toy uses `FirstLedNumber = portIndex × maximumConfiguredLEDsPerPort + 1` because DOF's Teensy output controller packs each physical port into a channel-sized LED range. It exports `NumberOfLedsStrip1` through `NumberOfLedsStrip10`, `ComPortName`, `ColorOrder`, and `LedStripArrangement`.
+
+A previously opened cabinet.xml retains non-GGS controllers, toys and other settings. A separate controller using the same COM port is treated as a conflict, not overwritten. If a target exists, an additional timestamped `.bak` is written before atomic replacement. Editing an existing file without opening it is blocked.
+
+### Scope and limitations
+
+- The image is a **schematic 45-degree illustration**, not a scale CAD model. Physical hotspot locations may be refined with customer input.
+- The import maps the configurator's own `GGS` objects. Arbitrary pre-existing DOF LED layouts are not automatically reverse-mapped into these ten ports.
+- DOF settings such as the controller COM port and `FirstLedNumber` may require adjustment for a different Teensy firmware/DOF release.
+- This tool does not write to the Teensy controller, change firmware, or automatically deploy XML into a live VPIN/DOF installation.
+- RGB order and wiring direction go into DOF `LedStrip` toys. They are also exported to a separate Strip Studio profile, whose mapping for complex matrix arrangements should be verified before use.
+- **Do not run DOF and Strip Studio on the same COM port simultaneously.**
+
+## Manual checks before merge
+
+1. Windows compile: remove `StripStudio-0.2.0.exe` and run `Start.cmd`.
+2. From Port layout, launch Cabinet XML Designer; click each of ten hotspots, configure each port, and test selection.
+3. Validate 56×8=448, and 32×16=512. Confirm greater than 512 is disallowed.
+4. Save fresh cabinet.xml, open and parse it with the installed DOF release.
+5. Import an existing cabinet with LedWiz or other unrelated devices; export to the same file, confirm timestamped backup and preservation of untouched nodes.
+6. Verify that same-COM duplicate Teensy controllers are rejected.
+7. Save a separate local profile, import it in Strip Studio, and confirm port orientation and RGB order on the physical controller.
+
+**Status:** source changes committed in feature branch, no independent Windows compile/DOF integration or hardware certification yet.
