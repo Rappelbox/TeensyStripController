@@ -187,9 +187,9 @@ public sealed class CabinetDesigner : Form {
   var e=parent.ChildNodes.Cast<XmlNode>().OfType<XmlElement>().FirstOrDefault(n=>n.LocalName==key);
   if(e==null)Field(d,parent,key,value);else e.InnerText=value;
  }
- void AddToy(XmlDocument d,XmlElement toys,int number,string label,int w,int h,string direction,string rgb,int first){
+ void AddToy(XmlDocument d,XmlElement toys,int number,string label,int w,int h,string direction,string rgb,int first,string existingName){
   var e=d.CreateElement("LedStrip");toys.AppendChild(e);
-  Field(d,e,"Name","GGS Port "+number+" - "+label);
+  Field(d,e,"Name",existingName??("GGS Port "+number+" - "+label));
   Field(d,e,"Width",w.ToString());Field(d,e,"Height",h.ToString());
   Field(d,e,"LedStripArrangement",direction);Field(d,e,"ColorOrder",rgb);
   Field(d,e,"FirstLedNumber",first.ToString());Field(d,e,"OutputControllerName",selectedController);
@@ -237,15 +237,20 @@ public sealed class CabinetDesigner : Form {
     if(item.LocalName=="LedStrip"&&nm!=null&&owner!=null&&owner.InnerText==selectedController&&importedToyNames[i].Contains(nm.InnerText))toys.RemoveChild(item);
    }
    var p=ports[i];if(p.Count==0)continue;
+   if(i!=5&&importedToyNames[i].Count>1)
+    throw new InvalidDataException("Port "+(i+1)+" has multiple pre-existing LED toys. Importing complex subdivisions requires explicit manual reconciliation; no existing toy was deleted.");
    if(i==5){
     // One mirrored toy in parallel; two non-overlapping toys in serial.
     AddToy(d,toys,6,"Speaker rings"+(p.ParallelRings?" parallel":" left"),p.RingCount,1,
-       p.RingLeft=="Reverse"?"RightLeftTopDown":"LeftRightTopDown",p.Order,5*stride+1);
+       p.RingLeft=="Reverse"?"RightLeftTopDown":"LeftRightTopDown",p.Order,5*stride+1,
+       importedToyNames[5].FirstOrDefault(n=>n.IndexOf("right",StringComparison.OrdinalIgnoreCase)<0));
     if(!p.ParallelRings)
      AddToy(d,toys,6,"Speaker rings right",p.RingCount,1,
-       p.RingRight=="Reverse"?"RightLeftTopDown":"LeftRightTopDown",p.Order,5*stride+p.RingCount+1);
+       p.RingRight=="Reverse"?"RightLeftTopDown":"LeftRightTopDown",p.Order,5*stride+p.RingCount+1,
+       importedToyNames[5].FirstOrDefault(n=>n.IndexOf("right",StringComparison.OrdinalIgnoreCase)>=0));
    }else{
-    AddToy(d,toys,i+1,Names[i],p.Width,p.Height,p.Arrangement,p.Order,i*stride+1);
+    AddToy(d,toys,i+1,Names[i],p.Width,p.Height,p.Arrangement,p.Order,i*stride+1,
+        importedToyNames[i].FirstOrDefault());
    }
   }
   return d;
