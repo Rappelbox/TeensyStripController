@@ -34,7 +34,10 @@ public sealed class EffectCatalog {
   Load();
  }
  void AddBuiltin(string id,string name,string kind,bool matrix){
-  items.Add(new StudioEffect{Id=id,Name=name,Kind=kind,Source="DOF",MatrixOnly=matrix});
+  var effect=new StudioEffect{Id=id,Name=name,Kind=kind,Source="DOF",MatrixOnly=matrix};
+  if(kind=="Plasma")effect.Density=100;
+  if(kind=="Shift")effect.Speed=200;
+  items.Add(effect);
  }
  public void Load(){
   items.RemoveAll(e=>e.Source!="DOF");
