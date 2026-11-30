@@ -56,7 +56,8 @@ public sealed class CabinetDesigner : Form {
   var settings=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,FlowDirection=FlowDirection.TopDown,WrapContents=false,Padding=new Padding(6)};
   right.Controls.Add(settings);
   chosen.Font=new Font(Font,FontStyle.Bold);chosen.AutoSize=true;settings.Controls.Add(chosen);
-  Label(settings,"Select a numbered hotspot on the cabinet to configure its physical Teensy output.");
+  Label(settings,"Click a numbered hotspot to configure its output.");
+  Label(settings,"1  Matrix 56x8 / HD module 1\n2  HD matrix module 2\n3  HD matrix module 3\n4  Playfield left\n5  Playfield right\n6  Speaker rings\n7  Backbox\n8  Undercab\n9  Reserved\n10 Reserved");
   Label(settings,"Cabinet name");cabName.Width=270;cabName.Text="My Virtual Pinball";settings.Controls.Add(cabName);
   Label(settings,"Teensy COM port (DOF)");comPort.Width=125;comPort.Text="COM3";settings.Controls.Add(comPort);
   Label(settings,"Port 1 matrix option");SetupCombo(port1Mode,new[]{"56 x 8 legacy matrix","HD matrix module 1"},270);settings.Controls.Add(port1Mode);
@@ -141,6 +142,14 @@ public sealed class CabinetDesigner : Form {
   var name=RequiredChild(d,root,"Name");if(source==null)name.InnerText=cabName.Text;
   var controllers=RequiredChild(d,root,"OutputControllers");
   var toys=RequiredChild(d,root,"Toys");
+  foreach(XmlNode node in controllers.ChildNodes){
+   var other=node as XmlElement;if(other==null||other.LocalName!="TeensyStripController")continue;
+   var otherName=other.ChildNodes.Cast<XmlNode>().OfType<XmlElement>().FirstOrDefault(n=>n.LocalName=="Name");
+   var otherPort=other.ChildNodes.Cast<XmlNode>().OfType<XmlElement>().FirstOrDefault(n=>n.LocalName=="ComPortName");
+   if(otherPort!=null&&otherPort.InnerText.Equals(comPort.Text.Trim(),StringComparison.OrdinalIgnoreCase)&&
+       (otherName==null||otherName.InnerText!=ControllerName))
+    throw new InvalidDataException("A different TeensyStripController already uses this COM port. Reconcile its entry before exporting.");
+  }
   XmlElement controller=FindNamed(controllers,"TeensyStripController",ControllerName);
   if(controller==null){controller=d.CreateElement("TeensyStripController");controllers.AppendChild(controller);}
   else controller.RemoveAll();
@@ -210,7 +219,7 @@ public sealed class CabinetDesigner : Form {
     File.Copy(dlg.FileName,backup,false);
    }
    var temp=dlg.FileName+".ggs.tmp";
-   try{doc.Save(temp);if(File.Exists(dlg.FileName))File.Delete(dlg.FileName);File.Move(temp,dlg.FileName);}
+   try{doc.Save(temp);if(File.Exists(dlg.FileName))File.Replace(temp,dlg.FileName,null);else File.Move(temp,dlg.FileName);}
    finally{if(File.Exists(temp))File.Delete(temp);}
    source=doc;sourcePath=dlg.FileName;
    MessageBox.Show(this,"DOF cabinet configuration saved.\nNote: Validate against your installed DOF release before deploying.","Export");
