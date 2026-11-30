@@ -29,7 +29,7 @@ public sealed class CabinetDesigner : Form {
  readonly CabinetArtworkView cabinet=new CabinetArtworkView();
  readonly ComboBox cabinetArt=new ComboBox(),portPicker=new ComboBox();
  readonly Label artworkHint=new Label();
- readonly Panel artworkArea=new Panel();
+ readonly TableLayoutPanel artworkArea=new TableLayoutPanel();
  readonly NumericUpDown leds=new NumericUpDown(),width=new NumericUpDown(),height=new NumericUpDown();
  readonly ComboBox order=new ComboBox(),arrangement=new ComboBox(),port1Mode=new ComboBox(),drawingStyle=new ComboBox();
  readonly ComboBox ringWiring=new ComboBox(),ringLeft=new ComboBox(),ringRight=new ComboBox(),ringPreset=new ComboBox(),controllerChoice=new ComboBox();
@@ -64,16 +64,19 @@ public sealed class CabinetDesigner : Form {
   root.RowStyles.Add(new RowStyle(SizeType.Percent,100));
   root.RowStyles.Add(new RowStyle(SizeType.AutoSize));
   Controls.Add(root);
-  artworkArea.Dock=DockStyle.Fill;root.Controls.Add(artworkArea,0,0);
+  artworkArea.Dock=DockStyle.Fill;artworkArea.ColumnCount=1;artworkArea.RowCount=2;
+  artworkArea.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+  artworkArea.RowStyles.Add(new RowStyle(SizeType.Percent,100));
+  root.Controls.Add(artworkArea,0,0);
   var imageHeader=new FlowLayoutPanel{Dock=DockStyle.Top,AutoSize=true,WrapContents=true,Padding=new Padding(8)};
-  artworkArea.Controls.Add(imageHeader);
+  artworkArea.Controls.Add(imageHeader,0,0);
   var imageLabel=new Label{Text="Cabinet view",AutoSize=true,Margin=new Padding(6,10,8,2)};imageHeader.Controls.Add(imageLabel);
   cabinetArt.DropDownStyle=ComboBoxStyle.DropDownList;cabinetArt.Width=350;
   cabinetArt.Items.AddRange(new object[]{"F1 – White studio","F1 – Black studio","F3 – White studio","F3 – Black studio","Custom image"});
   imageHeader.Controls.Add(cabinetArt);
   artworkHint.AutoSize=true;artworkHint.ForeColor=Color.DarkSlateGray;artworkHint.Margin=new Padding(10,10,2,2);
   imageHeader.Controls.Add(artworkHint);
-  cabinet.Dock=DockStyle.Fill;artworkArea.Controls.Add(cabinet);cabinet.BringToFront();
+  cabinet.Dock=DockStyle.Fill;artworkArea.Controls.Add(cabinet,0,1);
   cabinet.OnPortClick=SelectPort;
   cabinetArt.SelectedIndexChanged+=(sender,args)=>{
    if(cabinetArt.SelectedIndex<0||cabinetArt.SelectedIndex==4)return;
