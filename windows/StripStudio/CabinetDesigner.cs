@@ -453,67 +453,124 @@ public sealed class CabinetDesigner : Form {
   Image customDrawing;
   public void SetCustomImage(Image image){ClearCustomImage();customDrawing=image;Invalidate();}
   public void ClearCustomImage(){if(customDrawing!=null){customDrawing.Dispose();customDrawing=null;}Invalidate();}
-  public CabinetView(){DoubleBuffered=true;BackColor=Color.FromArgb(21,27,37);}
-  static void Polygon(Graphics g,Brush brush,params PointF[] pts){g.FillPolygon(brush,pts);}
-  protected override void OnPaint(PaintEventArgs e){
-   base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-   float sx=ClientSize.Width/580f,sy=ClientSize.Height/510f;float scale=Math.Min(sx,sy);
-   g.TranslateTransform((ClientSize.Width-580*scale)/2,(ClientSize.Height-510*scale)/2);g.ScaleTransform(scale,scale);
-   if(customDrawing!=null)g.DrawImage(customDrawing,0,0,580,510);
-   else using(var side=new SolidBrush(Style==1?Color.FromArgb(21,27,37):Style==2?Color.FromArgb(8,8,8):Color.FromArgb(47,60,78)))
-   using(var top=new SolidBrush(Style==1?Color.FromArgb(26,39,55):Style==2?Color.FromArgb(30,30,30):Color.FromArgb(85,101,123)))
-   using(var glass=new SolidBrush(Style==1?Color.FromArgb(18,30,43):Style==2?Color.FromArgb(10,10,10):Color.FromArgb(16,30,44)))
-   using(var trim=new Pen(Style==1?Color.Cyan:Style==2?Color.White:Color.FromArgb(150,160,178),Style==2?3:2)){
-    // 45-degree cabinet: rear backbox, inclined playfield, body and undercab.
-    Polygon(g,side,new PointF(204,45),new PointF(322,24),new PointF(366,56),new PointF(366,170),new PointF(204,196));
-    Polygon(g,glass,new PointF(218,61),new PointF(323,43),new PointF(350,65),new PointF(350,157),new PointF(218,173));
-    Polygon(g,side,new PointF(115,291),new PointF(348,216),new PointF(478,287),new PointF(459,399),new PointF(227,474),new PointF(115,405));
-    Polygon(g,top,new PointF(115,291),new PointF(345,187),new PointF(478,287),new PointF(236,389));
-    Polygon(g,glass,new PointF(145,293),new PointF(342,211),new PointF(446,286),new PointF(240,362));
-    g.DrawPolygon(trim,new[]{new PointF(115,291),new PointF(345,187),new PointF(478,287),new PointF(236,389)});
-    g.DrawLine(Pens.SteelBlue,160,290,242,350);g.DrawLine(Pens.SteelBlue,361,220,451,280);
-    g.DrawLine(Pens.DimGray,245,389,240,452);g.DrawLine(Pens.DimGray,446,315,441,385);
-    if(Style==1){
-     using(var guide=new Pen(Color.FromArgb(100,50,190,220),1)){
-      guide.DashStyle=DashStyle.Dash;
-      for(int y=236;y<350;y+=15)g.DrawLine(guide,150,y,450,y);
-      g.DrawLine(guide,115,405,478,287);
-      g.DrawLine(guide,204,45,366,56);
-     }
-    }
-    if(Style==2){
-     using(var accent=new Pen(Color.Yellow,2)){
-      g.DrawLine(accent,115,291,236,389);
-      g.DrawLine(accent,345,187,478,287);
-      g.DrawRectangle(accent,218,61,132,95);
-     }
-    }
-   }
-   using(var f=new Font("Segoe UI",10,FontStyle.Bold))
-   using(var small=new Font("Segoe UI",8))
-   using(var white=new SolidBrush(Color.White)){
-    g.DrawString("VIRTUAL PINBALL CABINET  /  45°",f,white,16,12);
-    for(int i=0;i<10;i++){
-     var p=Points[i];bool active=i==Selected;
-     using(var b=new SolidBrush(active?Color.Gold:Color.DeepSkyBlue))
-      g.FillEllipse(b,p.X-13,p.Y-13,26,26);
-     g.DrawEllipse(Pens.White,p.X-13,p.Y-13,26,26);
-     g.DrawString((i+1).ToString(),small,Brushes.Black,p.X-(i==9?8:4),p.Y-7);
-    }
-    g.DrawString("9-10: reserved outputs",small,white,422,441);
-    g.DrawString("Click any numbered point to edit its port.",small,white,16,484);
-   }
+  public CabinetView(){DoubleBuffered=true;BackColor=Color.FromArgb(17,24,34);}
+  static void Shape(Graphics g,Brush brush,params PointF[] points){g.FillPolygon(brush,points);}
+  static void Outline(Graphics g,Pen pen,params PointF[] points){g.DrawPolygon(pen,points);}
+  static void Segment(Graphics g,Pen pen,float x1,float y1,float x2,float y2){g.DrawLine(pen,x1,y1,x2,y2);}
+  static void Ring(Graphics g,Color color,int x,int y,int radius){
+   using(var p=new Pen(color,4))g.DrawEllipse(p,x-radius,y-radius,2*radius,2*radius);
   }
   static readonly PointF[] Points={
-   new PointF(274,265),new PointF(302,248),new PointF(331,230),
-   new PointF(153,304),new PointF(438,288),new PointF(249,376),
-   new PointF(279,100),new PointF(350,416),new PointF(501,415),new PointF(538,415)
+   new PointF(309,239),new PointF(335,255),new PointF(365,270),
+   new PointF(158,337),new PointF(438,311),new PointF(238,172),
+   new PointF(314,100),new PointF(344,442),new PointF(495,421),new PointF(537,458)
   };
+  protected override void OnPaint(PaintEventArgs e){
+   base.OnPaint(e);
+   var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+   float scale=Math.Min(ClientSize.Width/580f,ClientSize.Height/510f);
+   g.TranslateTransform((ClientSize.Width-580*scale)/2,(ClientSize.Height-510*scale)/2);
+   g.ScaleTransform(scale,scale);
+   if(customDrawing!=null)g.DrawImage(customDrawing,0,0,580,510);
+   else DrawVpin(g);
+   using(var title=new Font("Segoe UI",15,FontStyle.Bold))
+   using(var subtitle=new Font("Segoe UI",11,FontStyle.Regular))
+   using(var pinfont=new Font("Segoe UI",14,FontStyle.Bold)){
+    g.DrawString("VIRTUAL PINBALL CABINET",title,Brushes.White,12,8);
+    g.DrawString("45° TECHNICAL VIEW · SELECT AN LED AREA",subtitle,Brushes.LightSkyBlue,12,34);
+    for(int i=0;i<10;i++){
+     var p=Points[i];bool active=i==Selected;
+     using(var outer=new SolidBrush(active?Color.Gold:Color.DeepSkyBlue))
+     using(var border=new Pen(active?Color.White:Color.FromArgb(200,13,39,58),3)){
+      g.FillEllipse(outer,p.X-19,p.Y-19,38,38);
+      g.DrawEllipse(border,p.X-19,p.Y-19,38,38);
+     }
+     var n=(i+1).ToString();
+     SizeF sz=g.MeasureString(n,pinfont);
+     g.DrawString(n,pinfont,Brushes.Black,p.X-sz.Width/2,p.Y-sz.Height/2-1);
+    }
+    g.DrawString("9–10 · RESERVED",subtitle,Brushes.LightGray,402,482);
+   }
+  }
+  void DrawVpin(Graphics g){
+   Color edge=Style==1?Color.FromArgb(38,225,249):Style==2?Color.White:Color.FromArgb(148,185,215);
+   Color cab=Style==2?Color.FromArgb(35,42,50):Color.FromArgb(53,66,85);
+   Color dark=Style==2?Color.FromArgb(12,18,24):Color.FromArgb(29,40,58);
+   Color light=Style==2?Color.FromArgb(62,75,90):Color.FromArgb(96,114,139);
+   using(var main=new SolidBrush(cab))
+   using(var shadow=new SolidBrush(dark))
+   using(var bright=new SolidBrush(light))
+   using(var screen=new SolidBrush(Color.FromArgb(8,21,35)))
+   using(var chrome=new Pen(edge,2.4f))
+   using(var accent=new Pen(Style==2?Color.Yellow:Color.DeepSkyBlue,3)){
+    // Body and four legs of a conventional full-sized virtual pinball cabinet.
+    Shape(g,shadow,new PointF(157,360),new PointF(183,360),new PointF(183,477),new PointF(166,486),new PointF(159,477));
+    Shape(g,main,new PointF(405,356),new PointF(428,351),new PointF(428,482),new PointF(409,490));
+    Shape(g,main,new PointF(257,381),new PointF(275,388),new PointF(270,493),new PointF(252,498));
+    Shape(g,shadow,new PointF(148,307),new PointF(279,392),new PointF(282,458),new PointF(147,390));
+    Shape(g,main,new PointF(279,392),new PointF(465,294),new PointF(465,369),new PointF(282,458));
+    Shape(g,bright,new PointF(146,309),new PointF(323,213),new PointF(465,294),new PointF(279,393));
+    Shape(g,screen,new PointF(164,308),new PointF(324,233),new PointF(443,298),new PointF(280,373));
+    Outline(g,chrome,new PointF(146,309),new PointF(323,213),new PointF(465,294),new PointF(279,393));
+    Outline(g,chrome,new PointF(164,308),new PointF(324,233),new PointF(443,298),new PointF(280,373));
+    // Playfield details: two flippers, targets and ball guides.
+    Segment(g,accent,263,343,294,345);
+    Segment(g,accent,318,351,295,345);
+    for(int i=0;i<4;i++){
+     using(var target=new SolidBrush(i%2==0?Color.OrangeRed:Color.SkyBlue))
+      g.FillEllipse(target,290+i*20,271+i*11,9,13);
+    }
+    using(var rail=new Pen(Color.FromArgb(190,160,197,225),3)){
+     Segment(g,rail,173,307,280,365);
+     Segment(g,rail,327,236,437,295);
+    }
+    // Front apron with launch button, coin door, and side cabinet button.
+    Shape(g,shadow,new PointF(279,396),new PointF(463,296),new PointF(465,331),new PointF(282,432));
+    g.DrawRectangle(chrome,170,380,46,33);
+    using(var coin=new Pen(Color.Silver,2)){g.DrawRectangle(coin,180,387,28,21);g.DrawRectangle(coin,189,391,10,7);}
+    g.FillEllipse(Brushes.Red,154,351,12,12);
+    g.FillEllipse(Brushes.Red,433,350,13,13);
+    // Backbox: upright rectangular scoreboard attached to rear of cabinet.
+    Shape(g,shadow,new PointF(220,59),new PointF(340,33),new PointF(379,54),new PointF(378,233),new PointF(220,225));
+    Shape(g,bright,new PointF(207,59),new PointF(341,30),new PointF(367,49),new PointF(367,215),new PointF(207,240));
+    Shape(g,main,new PointF(220,70),new PointF(342,48),new PointF(353,58),new PointF(353,193),new PointF(220,216));
+    Shape(g,screen,new PointF(230,81),new PointF(335,63),new PointF(335,156),new PointF(230,175));
+    Outline(g,chrome,new PointF(207,59),new PointF(341,30),new PointF(367,49),new PointF(367,215),new PointF(207,240));
+    Outline(g,chrome,new PointF(230,81),new PointF(335,63),new PointF(335,156),new PointF(230,175));
+    using(var grid=new Pen(Color.FromArgb(80,38,151,226),1)){
+     for(int y=85;y<158;y+=11)Segment(g,grid,235,y,330,y-17);
+     for(int x=240;x<338;x+=16)Segment(g,grid,x,83,x,164);
+    }
+    // Speaker grille and DMD at bottom of backbox.
+    Ring(g,Color.Gray,242,196,12);
+    Ring(g,Color.Gray,340,178,12);
+    Shape(g,screen,new PointF(263,184),new PointF(322,172),new PointF(322,190),new PointF(263,202));
+    using(var led=new SolidBrush(Color.Orange))
+     for(int x=267;x<320;x+=7)for(int y=181;y<195;y+=6)g.FillRectangle(led,x,y,3,3);
+    // Explicit, distinct physical LED zones: matrix, playfield rails, undercab and speakers.
+    Segment(g,accent,167,318,250,366);
+    Segment(g,accent,370,254,441,293);
+    Segment(g,accent,302,444,400,397);
+    if(Style==1){
+     using(var dash=new Pen(Color.FromArgb(100,50,207,234),1)){
+      dash.DashStyle=DashStyle.Dash;
+      Segment(g,dash,104,271,104,436);
+      Segment(g,dash,490,270,490,390);
+      Segment(g,dash,130,440,280,505);
+     }
+    }
+   }
+  }
   protected override void OnMouseDown(MouseEventArgs e){
-   base.OnMouseDown(e);float scale=Math.Min(ClientSize.Width/580f,ClientSize.Height/510f);
-   var p=new PointF((e.X-(ClientSize.Width-580*scale)/2)/scale,(e.Y-(ClientSize.Height-510*scale)/2)/scale);
-   for(int i=0;i<10;i++){float dx=p.X-Points[i].X,dy=p.Y-Points[i].Y;
-    if(dx*dx+dy*dy<20*20){if(OnPortClick!=null)OnPortClick(i);return;}}
+   base.OnMouseDown(e);
+   float scale=Math.Min(ClientSize.Width/580f,ClientSize.Height/510f);
+   if(scale<=0)return;
+   var p=new PointF((e.X-(ClientSize.Width-580*scale)/2)/scale,
+                    (e.Y-(ClientSize.Height-510*scale)/2)/scale);
+   for(int i=0;i<10;i++){
+    float dx=p.X-Points[i].X,dy=p.Y-Points[i].Y;
+    if(dx*dx+dy*dy<=24*24){if(OnPortClick!=null)OnPortClick(i);return;}
+   }
   }
  }
 }
