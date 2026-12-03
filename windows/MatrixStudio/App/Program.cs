@@ -13,74 +13,115 @@ namespace MatrixStudio;
 
 static class Program
 {
-    [STAThread] static void Main()=>new Application().Run(new MainWindow());
+    [STAThread] static int Main(string[] args)
+    {
+        var app=new Application();
+        if(args.Contains("--self-test"))
+        {
+            try { MainWindow.SelfTest(); return 0; }
+            catch(Exception e){Console.Error.WriteLine(e);return 1;}
+        }
+        return app.Run(new MainWindow());
+    }
 }
 sealed class MainWindow : Window
 {
     readonly ComboBox ports=new(), orders=new(), modes=new(), languages=new(), fonts=new(), motion=new(), alignment=new(), effects=new(), profiles=new(), wiringModes=new(), backgrounds=new();
-    readonly TextBox message=new(){Text="HELLO WORLD",MaxLength=512,MinWidth=380}, primary=new(){Text="#00C8FF",Width=90}, secondary=new(){Text="#ED36AB",Width=90}, background=new(){Text="#000000",Width=90}, background2=new(){Text="#1648C8",Width=90};
-    readonly Slider speed=new(){Minimum=1,Maximum=120,Value=25,Width=125,TickFrequency=1,IsSnapToTickEnabled=true}, size=new(){Minimum=3,Maximum=8,Value=7,Width=90,TickFrequency=1,IsSnapToTickEnabled=true}, spacing=new(){Minimum=0,Maximum=8,Value=1,Width=90,TickFrequency=1,IsSnapToTickEnabled=true};
+    readonly TextBox message=new(){Text="HELLO WORLD",MaxLength=512,MinWidth=0}, primary=new(){Text="#00C8FF",MinWidth=0}, secondary=new(){Text="#ED36AB",Width=90}, background=new(){Text="#000000",Width=90}, background2=new(){Text="#1648C8",Width=90};
+    readonly Slider speed=new(){Minimum=1,Maximum=120,Value=25,MinWidth=0,TickFrequency=1,IsSnapToTickEnabled=true}, size=new(){Minimum=3,Maximum=8,Value=7,Width=90,TickFrequency=1,IsSnapToTickEnabled=true}, spacing=new(){Minimum=0,Maximum=8,Value=1,Width=90,TickFrequency=1,IsSnapToTickEnabled=true};
     readonly CheckBox bold=new(), italic=new(), rotateMiddle=new();
-    readonly Slider backgroundLevel=new(){Minimum=0,Maximum=100,Value=30,Width=130,TickFrequency=1,IsSnapToTickEnabled=true},
-        backgroundSpeed=new(){Minimum=0,Maximum=3,Value=.5,Width=115,TickFrequency=.1,IsSnapToTickEnabled=true},
-        patternScale=new(){Minimum=2,Maximum=16,Value=4,Width=100,TickFrequency=1,IsSnapToTickEnabled=true};
+    readonly Slider backgroundLevel=new(){Minimum=0,Maximum=100,Value=30,MinWidth=0,TickFrequency=1,IsSnapToTickEnabled=true},
+        backgroundSpeed=new(){Minimum=0,Maximum=3,Value=.5,MinWidth=0,TickFrequency=.1,IsSnapToTickEnabled=true},
+        patternScale=new(){Minimum=2,Maximum=16,Value=4,MinWidth=0,TickFrequency=1,IsSnapToTickEnabled=true};
     readonly Image image=new(){Stretch=Stretch.Uniform,Height=160,HorizontalAlignment=HorizontalAlignment.Stretch};
     MatrixProfile profile=MatrixProfile.Small;
     Rgb lastBackground2=new(22,72,200);
-    readonly TextBlock bgLevelValue=new(),masterValue=new(),speedValue=new(),scaleValue=new();
+    readonly TextBlock bgLevelValue=new(),masterValue=new(),speedValue=new(),scaleValue=new(),textSpeedValue=new(),fontSizeValue=new(),spacingValue=new(),connectionValue=new(),matrixValue=new(),controllerValue=new(),rateValue=new();
     bool loadingLanguage;
     double backgroundPhase,previousFrameTime;
     readonly Button start=new(), stopText=new();
     readonly Dictionary<string,TextBlock> labels=new();
+    readonly Dictionary<TextBox,Button> swatches=new();
+    readonly List<string> languageCodes=new();
     TextMask? mask; string maskKey=""; double startTime;
     bool textRunning;
     Rgb lastPrimary=new(0,200,255),lastSecondary=new(237,54,171),lastBackground=default;
     readonly Button connect=new(), refresh=new();
-    readonly TextBlock status=new(), fps=new(), title=new(), wiring=new(), brightnessLabel=new(), colorLabel=new(), modeLabel=new(), languageLabel=new();
-    readonly Slider brightness=new(){Minimum=0,Maximum=100,Value=15,Width=180};
+    readonly TextBlock status=new(), fps=new(), title=new(), wiring=new();
+    readonly Slider brightness=new(){Minimum=0,Maximum=100,Value=15,MinWidth=0};
     WriteableBitmap bitmap=new(Matrix.Width,Matrix.Height,96,96,PixelFormats.Bgr32,null);
     readonly Stopwatch clock=Stopwatch.StartNew();
     readonly DispatcherTimer timer=new(){Interval=TimeSpan.FromMilliseconds(1000.0/60)};
     readonly Dictionary<string,string> translations=new();
     SerialSession? session;
     bool ready, closing, allowingClose;
-    public MainWindow()
+    public MainWindow(bool selfTest=false)
     {
-        Title="Teensy Matrix Studio 0.2.1"; Width=1220;Height=870;MinWidth=760;MinHeight=520;
-        Background=new SolidColorBrush(Color.FromRgb(25,29,36)); Foreground=Brushes.White;
-        var panel=new StackPanel{Margin=new Thickness(25)};
-        Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Auto};title.FontSize=25;title.FontWeight=FontWeights.SemiBold;panel.Children.Add(title);
-        wiring.Margin=new Thickness(0,8,0,20);panel.Children.Add(wiring);
+        Title="Teensy Matrix Studio 0.2.2"; Width=1440;Height=1050;MinWidth=980;MinHeight=620;
+        WindowStartupLocation=WindowStartupLocation.CenterScreen;
+        ControlTheme.Apply(this);
+        var panel=new StackPanel{Margin=new Thickness(20),MaxWidth=1580};
+        Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
+        title.FontSize=26;title.FontWeight=FontWeights.SemiBold;title.TextAlignment=TextAlignment.Center;
+        panel.Children.Add(title);
+        var metrics=Columns(4);metrics.Margin=new Thickness(0,20,0,20);
+        Put(metrics,Metric("Profile",matrixValue),0);Put(metrics,Metric("Controller",controllerValue),1);
+        Put(metrics,Metric("FrameRate",rateValue),2);Put(metrics,Metric("Connection",connectionValue),3);panel.Children.Add(metrics);
         image.Source=bitmap;
         RenderOptions.SetBitmapScalingMode(image,BitmapScalingMode.NearestNeighbor);
-        panel.Children.Add(new Border{Background=Brushes.Black,Padding=new Thickness(10),Child=image});
-        var connection=Row(panel);connection.Children.Add(ports);connection.Children.Add(refresh);connection.Children.Add(connect);
-        ports.MinWidth=120;refresh.Click+=(_,_)=>RefreshPorts();connect.Click+=(_,_)=>Toggle();
-        var profileRow=Row(panel);Add(profileRow,"Profile",profiles);Add(profileRow,"WiringMode",wiringModes);profileRow.Children.Add(rotateMiddle);
-        var controls=Row(panel); controls.Children.Add(modeLabel);controls.Children.Add(modes);
-        controls.Children.Add(colorLabel);controls.Children.Add(orders);
+        var preview=new StackPanel{Margin=new Thickness(20)};
+        preview.Children.Add(Heading("LivePreview"));preview.Children.Add(image);
+        wiring.TextAlignment=TextAlignment.Center;wiring.TextWrapping=TextWrapping.Wrap;wiring.Margin=new Thickness(0,20,0,0);preview.Children.Add(wiring);
+        panel.Children.Add(Card(preview));
+        var device=Columns(3);device.Margin=new Thickness(0,20,0,20);
+        var d1=new StackPanel();Field(d1,"MatrixProfile",profiles);Field(d1,"WiringMode",wiringModes);d1.Children.Add(rotateMiddle);
+        var d2=new StackPanel();Field(d2,"ComPort",ports);var commands=Columns(2);Put(commands,refresh,0);Put(commands,connect,1);d2.Children.Add(commands);
+        var d3=new StackPanel();Field(d3,"Order",orders);Field(d3,"Language",languages);
+        Put(device,Card(d1,20),0);Put(device,Card(d2,20),1);Put(device,Card(d3,20),2);panel.Children.Add(device);
+        refresh.Click+=(_,_)=>RefreshPorts();connect.Click+=(_,_)=>Toggle();
         foreach(var s in new[]{"GRB","RGB","RBG","GBR","BRG","BGR"})orders.Items.Add(s);
         orders.SelectedIndex=0;
-        var second=Row(panel);second.Children.Add(brightnessLabel);second.Children.Add(brightness);second.Children.Add(masterValue);second.Children.Add(languageLabel);second.Children.Add(languages);
-        var textRow=Row(panel);Add(textRow,"Message",message);textRow.Children.Add(start);textRow.Children.Add(stopText);
-        var fontRow=Row(panel);Add(fontRow,"Font",fonts);fonts.MinWidth=190;
+        var columns=Columns(3);
+        var textPanel=new StackPanel();textPanel.Children.Add(Heading("TextSection"));
+        message.HorizontalContentAlignment=HorizontalAlignment.Center;Field(textPanel,"Message",message);
         foreach(var name in new[]{"Pixel 5x7","Pixel 4x6","Pixel 3x5","Pixel 10x14"}.Concat(Fonts.SystemFontFamilies.Select(f=>f.Source).OrderBy(f=>f)))fonts.Items.Add(name);
-        fonts.SelectedIndex=0;
-        Add(fontRow,"Size",size);Add(fontRow,"Spacing",spacing);fontRow.Children.Add(bold);fontRow.Children.Add(italic);
-        var movement=Row(panel);Add(movement,"Motion",motion);Add(movement,"Speed",speed);Add(movement,"Alignment",alignment);
-        var colors=Row(panel);Add(colors,"Effect",effects);Add(colors,"Primary",primary);Add(colors,"Secondary",secondary);
-        var bgRow=Row(panel);Add(bgRow,"Background",backgrounds);Add(bgRow,"BgPrimary",background);Add(bgRow,"BgSecondary",background2);
-        var bgOptions=Row(panel);Add(bgOptions,"BgBrightness",backgroundLevel);bgOptions.Children.Add(bgLevelValue);Add(bgOptions,"BgSpeed",backgroundSpeed);bgOptions.Children.Add(speedValue);Add(bgOptions,"PatternScale",patternScale);bgOptions.Children.Add(scaleValue);
+        fonts.SelectedIndex=0;Field(textPanel,"Font",fonts);Field(textPanel,"Motion",motion);
+        Field(textPanel,"Speed",SliderField(speed,textSpeedValue));Field(textPanel,"Alignment",alignment);
+        var foreground=new StackPanel();foreground.Children.Add(Heading("ForegroundSection"));
+        Field(foreground,"Effect",effects);Field(foreground,"Primary",ColorField(primary));Field(foreground,"Secondary",ColorField(secondary));
+        Field(foreground,"Spacing",SliderField(spacing,spacingValue));Field(foreground,"Size",SliderField(size,fontSizeValue));
+        var styles=Columns(2);Put(styles,bold,0);Put(styles,italic,1);foreground.Children.Add(styles);
+        var bgPanel=new StackPanel();bgPanel.Children.Add(Heading("BackgroundSection"));
+        Field(bgPanel,"Background",backgrounds);Field(bgPanel,"BgPrimary",ColorField(background));Field(bgPanel,"BgSecondary",ColorField(background2));
+        Field(bgPanel,"BgSpeed",SliderField(backgroundSpeed,speedValue));Field(bgPanel,"PatternScale",SliderField(patternScale,scaleValue));
+        Put(columns,Card(textPanel,20),0);Put(columns,Card(foreground,20),1);Put(columns,Card(bgPanel,20),2);panel.Children.Add(columns);
+        var levels=Columns(2);levels.Margin=new Thickness(0,20,0,0);
+        var master=new StackPanel();Field(master,"Brightness",SliderField(brightness,masterValue),false);
+        var bgLevel=new StackPanel();Field(bgLevel,"BgBrightness",SliderField(backgroundLevel,bgLevelValue),false);
+        Put(levels,Card(master,20),0);Put(levels,Card(bgLevel,20),1);panel.Children.Add(levels);
+        var controls=Columns(3);controls.Margin=new Thickness(0,20,0,20);Put(controls,modes,0);Put(controls,start,1);Put(controls,stopText,2);
+        start.Background=ControlTheme.Brush("#176C56");stopText.Background=ControlTheme.Brush("#39516A");panel.Children.Add(controls);
+        status.TextAlignment=fps.TextAlignment=TextAlignment.Center;status.TextWrapping=TextWrapping.Wrap;panel.Children.Add(status);panel.Children.Add(fps);
         foreach(var field in new[]{primary,secondary,background,background2})field.ToolTip="#RRGGBB";
         start.Click+=(_,_)=>{textRunning=true;startTime=clock.Elapsed.TotalSeconds;modes.SelectedIndex=8;};
         stopText.Click+=(_,_)=>{textRunning=false;modes.SelectedIndex=0;};
         modes.SelectionChanged+=(_,_)=>{if(loadingLanguage)return;if(modes.SelectedIndex==8&&!textRunning){textRunning=true;startTime=clock.Elapsed.TotalSeconds;}else if(modes.SelectedIndex>=0&&modes.SelectedIndex!=8)textRunning=false;};
         profiles.SelectionChanged+=(_,_)=>ChangeProfile();wiringModes.SelectionChanged+=(_,_)=>ChangeProfile();rotateMiddle.Checked+=(_,_)=>ChangeProfile();rotateMiddle.Unchecked+=(_,_)=>ChangeProfile();
-        languages.Items.Add("English");languages.Items.Add("Deutsch");
-        languages.SelectionChanged+=(_,_)=>LoadLanguage(languages.SelectedIndex==1?"de":"en");
+        AddLanguage("en","English");AddLanguage("de","Deutsch");AddLanguage("sl","Slovenščina");
+        var langDir=Path.Combine(AppContext.BaseDirectory,"languages");
+        if(Directory.Exists(langDir))
+            foreach(var path in Directory.GetFiles(langDir,"*.ini").Order())
+            {
+                var code=Path.GetFileNameWithoutExtension(path);
+                if(!languageCodes.Contains(code,StringComparer.OrdinalIgnoreCase))
+                {
+                    var name=File.ReadLines(path,Encoding.UTF8).FirstOrDefault(l=>l.StartsWith("LanguageName=",StringComparison.Ordinal));
+                    AddLanguage(code,name==null?code:name["LanguageName=".Length..]);
+                }
+            }
+        languages.SelectionChanged+=(_,_)=>{if(languages.SelectedIndex>=0)LoadLanguage(languageCodes[languages.SelectedIndex]);};
         languages.SelectedIndex=0;
-        panel.Children.Add(status);panel.Children.Add(fps);
-        RefreshPorts();timer.Tick+=(_,_)=>RenderFrame();timer.Start();
+        if(!selfTest){RefreshPorts();timer.Tick+=(_,_)=>RenderFrame();timer.Start();}
         Closing+=async (_,e)=>{
             if(allowingClose)return;
             e.Cancel=true;if(closing)return;closing=true;timer.Stop();
@@ -88,11 +129,83 @@ sealed class MainWindow : Window
             allowingClose=true;Close();
         };
     }
-    static StackPanel Row(Panel parent)
+    void AddLanguage(string code,string display){languageCodes.Add(code);languages.Items.Add(display);}
+    static Grid Columns(int count)
     {
-        var p=new StackPanel{Orientation=Orientation.Horizontal,Margin=new Thickness(0,14,0,0)};
-        p.Resources.Add(typeof(Control),new Style(typeof(Control)){Setters={new Setter(Control.MarginProperty,new Thickness(0,0,10,0)),new Setter(Control.PaddingProperty,new Thickness(8,4,8,4))}});
-        parent.Children.Add(p);return p;
+        var g=new Grid();
+        for(int i=0;i<count;i++){if(i>0)g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(20)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});}
+        return g;
+    }
+    static void Put(Grid g,UIElement child,int column){Grid.SetColumn(child,column*2);g.Children.Add(child);}
+    static Border Card(UIElement child,double padding=0)=>new(){Child=child,Background=ControlTheme.Brush("#1C2B3B"),BorderBrush=ControlTheme.Brush("#35485D"),BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(8),Padding=new Thickness(padding)};
+    TextBlock Heading(string key)
+    {
+        var t=new TextBlock{FontSize=15,FontWeight=FontWeights.SemiBold,Foreground=ControlTheme.Brush("#A8C9E6"),TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,20)};
+        labels[key]=t;return t;
+    }
+    Border Metric(string key,TextBlock value)
+    {
+        var panel=new StackPanel();
+        panel.Children.Add(Heading(key));value.FontSize=18;value.FontWeight=FontWeights.SemiBold;value.TextAlignment=TextAlignment.Center;value.TextWrapping=TextWrapping.Wrap;
+        panel.Children.Add(value);return Card(panel,20);
+    }
+    void Field(Panel panel,string key,UIElement field,bool bottom=true)
+    {
+        var label=new TextBlock{Foreground=ControlTheme.Brush("#B6C7D8"),TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap,Margin=new Thickness(0,0,0,6)};
+        labels[key]=label;var group=new StackPanel{Margin=new Thickness(0,0,0,bottom?20:0)};
+        group.Children.Add(label);group.Children.Add(field);panel.Children.Add(group);
+    }
+    static Grid SliderField(Slider slider,TextBlock value)
+    {
+        var g=new Grid();g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(20)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(60)});
+        Grid.SetColumn(value,2);value.TextAlignment=TextAlignment.Center;value.VerticalAlignment=VerticalAlignment.Center;
+        g.Children.Add(slider);g.Children.Add(value);return g;
+    }
+    Grid ColorField(TextBox hex)
+    {
+        var g=new Grid();g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(1,GridUnitType.Star)});
+        g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(20)});g.ColumnDefinitions.Add(new ColumnDefinition{Width=new GridLength(58)});
+        var button=new Button{Content="…",MinHeight=34};Grid.SetColumn(button,2);g.Children.Add(hex);g.Children.Add(button);swatches.Add(hex,button);
+        void Sync()
+        {
+            if(ColorValue.TryParse(hex.Text,out var color))
+            {
+                button.Background=new SolidColorBrush(Color.FromRgb(color.R,color.G,color.B));button.Foreground=ControlTheme.Contrast(color);
+                hex.BorderBrush=ControlTheme.Brush("#52708A");
+            }
+            else hex.BorderBrush=Brushes.OrangeRed;
+        }
+        hex.TextChanged+=(_,_)=>Sync();Sync();
+        button.Click+=(_,_)=>{
+            Rgb initial=ColorValue.TryParse(hex.Text,out var rgb)?rgb:hex==primary?lastPrimary:hex==secondary?lastSecondary:hex==background?lastBackground:lastBackground2;
+            var dialog=new ColorPickerWindow(initial,T){Owner=this};
+            if(dialog.ShowDialog()==true)hex.Text=ColorValue.Hex(dialog.Selected);
+        };
+        return g;
+    }
+    internal static void SelfTest()
+    {
+        var window=new MainWindow(true);
+        foreach(var language in new[]{0,1,2})
+        {
+            window.languages.SelectedIndex=language;
+            if(window.labels.Values.Any(t=>string.IsNullOrWhiteSpace(t.Text)))throw new Exception("Missing UI label");
+            if(window.translations.Count<80)throw new Exception("Incomplete language file");
+            foreach(int profileIndex in new[]{0,1})
+            {
+                window.profiles.SelectedIndex=profileIndex;window.start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                window.RenderFrame();window.Measure(new Size(1440,1050));window.Arrange(new Rect(0,0,1440,1050));
+                if(window.bitmap.PixelWidth!=window.profile.Width)throw new Exception("Preview dimensions");
+            }
+        }
+        window.primary.Text="#12AB34";
+        if(window.swatches[window.primary].Background is not SolidColorBrush brush||brush.Color!=Color.FromRgb(18,171,52))throw new Exception("Swatch sync");
+        window.primary.Text="#xyz";window.RenderFrame();
+        var picker=new ColorPickerWindow(new Rgb(18,171,52),window.T);
+        picker.Measure(new Size(480,600));picker.Arrange(new Rect(0,0,480,600));
+        if(picker.Selected!=new Rgb(18,171,52))throw new Exception("Picker initial value");
+        Console.WriteLine("OK_MATRIX_STUDIO_WPF_SMOKE");
     }
     void ChangeProfile()
     {
@@ -103,19 +216,25 @@ sealed class MainWindow : Window
         size.Maximum=profile.Height;mask=null;
         if(profile.Height==8&&fonts.SelectedIndex==3)fonts.SelectedIndex=0;
         bitmap=new WriteableBitmap(profile.Width,profile.Height,96,96,PixelFormats.Bgr32,null);image.Source=bitmap;
+        UpdateWiring();
+    }
+    void UpdateWiring()
+    {
         wiring.Text=$"{profile.Width} × {profile.Height} | {profile.Count} LED | "+T(profile.Ports==3?"Ports123":"Port1")+" | "+T(profile.Columns?"Columns":"Rows");
     }
-    void Add(Panel row,string key,UIElement control){var label=new TextBlock{VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(0,0,8,0)};labels[key]=label;row.Children.Add(label);row.Children.Add(control);}
-    void Populate(ComboBox box,string[] keys,int initial=0){int i=box.SelectedIndex;box.Items.Clear();foreach(var k in keys)box.Items.Add(T(k));box.SelectedIndex=i<0?initial:Math.Min(i,keys.Length-1);}
-    static bool ParseColor(string s,out Rgb rgb)
+    void UpdateMetrics()
     {
-        rgb=default;
-        if(s.Length!=7||s[0]!='#'||!uint.TryParse(s.AsSpan(1),System.Globalization.NumberStyles.HexNumber,null,out uint n))return false;
-        rgb=new((byte)(n>>16),(byte)(n>>8),(byte)n);return true;
+        matrixValue.Text=$"{profile.Width} × {profile.Height}";
+        controllerValue.Text="Teensy 4.0";
+        rateValue.Text=ready&&session!=null?$"{session.Fps:F1} FPS":"—";
+        connectionValue.Text=T(session==null?"Offline":ready?"Online":"Connecting");
+        connectionValue.Foreground=ready?ControlTheme.Brush("#62D4A0"):ControlTheme.Brush("#B6C7D8");
+        UpdateWiring();
     }
+    void Populate(ComboBox box,string[] keys,int initial=0){int i=box.SelectedIndex;box.Items.Clear();foreach(var k in keys)box.Items.Add(T(k));box.SelectedIndex=i<0?initial:Math.Min(i,keys.Length-1);}
     void ReadColor(TextBox box,ref Rgb last)
     {
-        if(ParseColor(box.Text,out var color)){last=color;box.BorderBrush=Brushes.Gray;}else box.BorderBrush=Brushes.OrangeRed;
+        if(ColorValue.TryParse(box.Text,out var color))last=color;
     }
     Rgb[] RenderText(double now,Rgb[] bg)
     {
@@ -155,13 +274,14 @@ sealed class MainWindow : Window
         Populate(wiringModes,["Columns","Rows"]);
         Populate(backgrounds,Enum.GetNames<BackgroundEffect>().Select(n=>"Bg"+n).ToArray(),1);
         rotateMiddle.Content=T("RotateMiddle");
+        foreach(var button in swatches.Values)button.ToolTip=T("PickColor");
         foreach(var pair in labels)pair.Value.Text=T(pair.Key);
         bold.Content=T("Bold");italic.Content=T("Italic");start.Content=T("StartText");stopText.Content=T("StopText");
         title.Text="Teensy Matrix Studio";
         refresh.Content=T("Refresh");connect.Content=T(session==null?"Connect":"Disconnect");
-        modeLabel.Text=T("Test");colorLabel.Text=T("Order");brightnessLabel.Text=T("Brightness");languageLabel.Text=T("Language");
+        modes.ToolTip=T("Test");
         status.Text=T(session==null?"Offline":ready?"Online":"Connecting");
-        loadingLanguage=false;ChangeProfile();
+        loadingLanguage=false;ChangeProfile();UpdateMetrics();
     }
     void RefreshPorts()
     {
@@ -190,6 +310,7 @@ sealed class MainWindow : Window
         bool windowsFont=fonts.SelectedIndex>=4;
         size.IsEnabled=bold.IsEnabled=italic.IsEnabled=windowsFont;
         backgroundPhase+=Math.Clamp(now-previousFrameTime,0,.2)*backgroundSpeed.Value;previousFrameTime=now;
+        UpdateMetrics();textSpeedValue.Text=$"{speed.Value:F0}";fontSizeValue.Text=$"{size.Value:F0} px";spacingValue.Text=$"{spacing.Value:F0} px";
         bgLevelValue.Text=$"{backgroundLevel.Value:F0}%";masterValue.Text=$"{brightness.Value:F0}%";speedValue.Text=$"{backgroundSpeed.Value:F1}";scaleValue.Text=$"{patternScale.Value:F0}";
         int output=modes.SelectedIndex;
         Rgb[] pixels;

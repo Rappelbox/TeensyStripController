@@ -62,6 +62,23 @@ Check(composed[7*96]==red&&composed[7*96+1]==vert[7*96+1],"text foreground indep
 Check(TextEngine.ScaleMask(glyph,2).Height==14,"large pixel font");
 Check(TextEngine.PixelFont("é",5,7,1).Width==TextEngine.PixelFont("e\u0301",5,7,1).Width,"Unicode normalization");
 Check(TextEngine.PixelFont("😀",5,7,1).Width==5,"one replacement per Unicode scalar");
+Check(ColorValue.TryParse("#12ab34",out var parsed)&&parsed==new Rgb(18,171,52)&&ColorValue.Hex(parsed)=="#12AB34","HEX round trip");
+foreach(var bad in new[]{"#GGGGGG","#12345","123456","#12345 ","#-12345"})Check(!ColorValue.TryParse(bad,out _),"invalid HEX "+bad);
+foreach(var c in new[]{red,blue,black,new Rgb(255,255,255),new Rgb(18,171,52),new Rgb(17,17,17),new Rgb(80,0,130)})
+{
+    var hsv=ColorValue.ToHsv(c);Check(ColorValue.FromHsv(hsv.H,hsv.S,hsv.V)==c,"HSV round trip "+c);
+}
+foreach(var c in new[]{"Č","Š","Ž","č","š","ž"})
+{
+    var m=TextEngine.PixelFont(c,5,7,1);var question=TextEngine.PixelFont("?",5,7,1);
+    Check(Enumerable.Range(0,35).Any(i=>m.At(i%5,i/5)!=question.At(i%5,i/5)),"Slovenian glyph "+c);
+}
+var keys=System.IO.File.ReadLines(System.IO.Path.Combine("languages","en.ini")).Where(l=>l.Contains('=')).Select(l=>l.Split('=',2)[0]).ToHashSet();
+foreach(var lang in new[]{"de","sl"})
+{
+    var translated=System.IO.File.ReadLines(System.IO.Path.Combine("languages",lang+".ini"),System.Text.Encoding.UTF8).Where(l=>l.Contains('=')).Select(l=>l.Split('=',2)[0]).ToHashSet();
+    Check(keys.SetEquals(translated),"language completeness "+lang);
+}
 Console.WriteLine("OK_MATRIX_STUDIO_CORE_TESTS");
 sealed class Fake(byte[] responses):ITransport
 {
