@@ -15,13 +15,13 @@ jobs:
       run:
         working-directory: windows/MatrixStudio
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '10.0.x'
       - run: dotnet run --project Tests -c Release
       - run: dotnet publish App -c Release -r win-x64 --self-contained true -o publish
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: MatrixStudio-win-x64
           path: windows/MatrixStudio/publish/
