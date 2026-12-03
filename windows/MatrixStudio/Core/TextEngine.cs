@@ -1,3 +1,4 @@
+using System.Text;
 namespace MatrixStudio.Core;
 
 public sealed class TextMask
@@ -76,15 +77,37 @@ public static class TextEngine
         [')']="08040202020408",
         ['=']="00001F001F0000",
         ['°']="06090906000000",
+        ['É']="02041F101E101F",
+        ['È']="08041F101E101F",
+        ['Ê']="040A1F101E101F",
+        ['À']="08040E111F1111",
+        ['Á']="02040E111F1111",
+        ['Ñ']="0D121119151311",
+        ['Ç']="0E111010110E04",
+        ['Ø']="0F13151519111E",
+        ['€']="06081E081E0806",
+        ['£']="0609081E08081F",
+        ['¥']="110A041F041F04",
+        ['©']="0E11171717110E",
+        ['®']="0E111D151D110E",
     };
+    public static TextMask ScaleMask(TextMask source,int factor)
+    {
+        if(factor<1||factor>2)throw new ArgumentOutOfRangeException(nameof(factor));
+        int w=source.Width*factor,h=source.Height*factor;var data=new byte[w*h];
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++)data[y*w+x]=source.At(x/factor,y/factor);
+        return new(w,h,data);
+    }
     public static TextMask PixelFont(string text,int width,int height,int spacing)
     {
         if(width<3||width>5||height<5||height>7||spacing<0||spacing>8||text.Length>512)throw new ArgumentException("Invalid font settings");
-        int w=Math.Max(1,text.Length*(width+spacing)-spacing);
+        var chars=text.Normalize(NormalizationForm.FormC).EnumerateRunes().ToArray();
+        int w=Math.Max(1,chars.Length*(width+spacing)-spacing);
         var pixels=new byte[w*height];
-        for(int i=0;i<text.Length;i++)
+        for(int i=0;i<chars.Length;i++)
         {
-            char c=text[i]=='ß'?'ß':char.ToUpperInvariant(text[i]);
+            char c=chars[i].IsBmp?(char)chars[i].Value:'?';
+            c=c=='ß'?'ß':char.ToUpperInvariant(c);
             string glyph=Glyphs.GetValueOrDefault(c,Glyphs['?']);
             for(int y=0;y<height;y++)
             for(int x=0;x<width;x++)
@@ -104,36 +127,42 @@ public static class TextEngine
     static double Mod(double n,double m)=>((n%m)+m)%m;
     public static Rgb[] Render(TextMask mask,Motion motion,Alignment align,double seconds,double speed,Rgb a,Rgb b,Rgb background,ColorEffect effect)
     {
-        int left=align switch{Alignment.Left=>0,Alignment.Right=>Matrix.Width-mask.Width,_=>(int)Math.Floor((Matrix.Width-mask.Width)/2.0)};
-        int top=(int)Math.Floor((Matrix.Height-mask.Height)/2.0);
+        var frame=Enumerable.Repeat(background,Matrix.Count).ToArray();
+        return Render(MatrixProfile.Small,mask,motion,align,seconds,speed,a,b,frame,effect);
+    }
+    public static Rgb[] Render(MatrixProfile profile,TextMask mask,Motion motion,Alignment align,double seconds,double speed,Rgb a,Rgb b,Rgb[] background,ColorEffect effect)
+    {
+        if(background.Length!=profile.Count)throw new ArgumentException("Invalid background length");
+        int left=align switch{Alignment.Left=>0,Alignment.Right=>profile.Width-mask.Width,_=>(int)Math.Floor((profile.Width-mask.Width)/2.0)};
+        int top=(int)Math.Floor((profile.Height-mask.Height)/2.0);
         double distance=Math.Max(0,seconds)*Math.Max(0,speed);
         switch(motion)
         {
-            case Motion.Left:left=Matrix.Width-(int)Mod(distance,Matrix.Width+mask.Width+1);break;
-            case Motion.Right:left=-mask.Width+(int)Mod(distance,Matrix.Width+mask.Width+1);break;
-            case Motion.Up:top=Matrix.Height-(int)Mod(distance,Matrix.Height+mask.Height+1);break;
-            case Motion.Down:top=-mask.Height+(int)Mod(distance,Matrix.Height+mask.Height+1);break;
+            case Motion.Left:left=profile.Width-(int)Mod(distance,profile.Width+mask.Width+1);break;
+            case Motion.Right:left=-mask.Width+(int)Mod(distance,profile.Width+mask.Width+1);break;
+            case Motion.Up:top=profile.Height-(int)Mod(distance,profile.Height+mask.Height+1);break;
+            case Motion.Down:top=-mask.Height+(int)Mod(distance,profile.Height+mask.Height+1);break;
         }
-        var result=new Rgb[Matrix.Count];
-        for(int y=0;y<Matrix.Height;y++)
-        for(int x=0;x<Matrix.Width;x++)
+        var result=new Rgb[profile.Count];
+        for(int y=0;y<profile.Height;y++)
+        for(int x=0;x<profile.Width;x++)
         {
-            double u=x/(double)(Matrix.Width-1);
+            double u=x/(double)(profile.Width-1);
             Rgb color=effect switch{
                 ColorEffect.Horizontal=>Mix(a,b,u),
-                ColorEffect.Vertical=>Mix(a,b,y/(double)(Matrix.Height-1)),
+                ColorEffect.Vertical=>Mix(a,b,y/(double)(profile.Height-1)),
                 ColorEffect.AnimatedGradient=>Mix(a,b,(1+Math.Sin((u-seconds*.3)*Math.PI*2))/2),
                 ColorEffect.Rainbow=>Rainbow(u+seconds*.15),
                 _=>a
             };
-            result[y*Matrix.Width+x]=Mix(background,color,mask.At(x-left,y-top)/255.0);
+            result[y*profile.Width+x]=Mix(background[y*profile.Width+x],color,mask.At(x-left,y-top)/255.0);
         }
         return result;
     }
+    static readonly Rgb[] RainbowStops=[new(255,0,0),new(255,255,0),new(0,255,0),new(0,255,255),new(0,0,255),new(255,0,255),new(255,0,0)];
     static Rgb Rainbow(double h)
     {
         double n=Mod(h,1)*6;int i=(int)n;double t=n-i;
-        Rgb[] stops=[new(255,0,0),new(255,255,0),new(0,255,0),new(0,255,255),new(0,0,255),new(255,0,255),new(255,0,0)];
-        return Mix(stops[i],stops[i+1],t);
+        return Mix(RainbowStops[i],RainbowStops[i+1],t);
     }
 }

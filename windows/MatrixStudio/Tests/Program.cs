@@ -30,6 +30,38 @@ var full=new TextMask(56,8,Enumerable.Repeat((byte)255,448).ToArray());
 var gradient=TextEngine.Render(full,Motion.Static,Alignment.Left,0,25,red,blue,black,ColorEffect.Horizontal);
 Check(gradient[0]==red&&gradient[55]==blue,"gradient endpoints");
 foreach(var effect in Enum.GetValues<ColorEffect>())Check(TextEngine.Render(full,Motion.Static,Alignment.Left,1,25,red,blue,black,effect).Length==448,"effect "+effect);
+var large=MatrixProfile.Large;
+Check(large.Count==1536&&large.Stride==512&&large.Ports==3,"large profile");
+Check(large.Index(0,0)==0&&large.Index(31,0)==511&&large.Index(32,0)==512&&large.Index(63,0)==1023&&large.Index(64,0)==1024&&large.Index(95,0)==1535,"large port boundaries");
+foreach(var prof in new[]{MatrixProfile.Small,large,large with{Columns=false},large with{RotateMiddle=true},large with{Columns=false,RotateMiddle=true}})
+    Check(Enumerable.Range(0,prof.Width).SelectMany(x=>Enumerable.Range(0,prof.Height).Select(y=>prof.Index(x,y))).Order().SequenceEqual(Enumerable.Range(0,prof.Count)),"mapping "+prof);
+Check((large with{RotateMiddle=true}).Index(32,0)==1008,"middle panel rotation");
+var lp=new Rgb[large.Count];lp[0]=red;lp[32]=blue;lp[64]=new(0,255,0);
+var wire=large.Packet(lp,100,"RGB");
+Check(wire.Length==4613&&wire.Take(5).SequenceEqual(new byte[]{82,0,0,6,0}),"large packet header");
+Check(wire.Skip(5).Take(3).SequenceEqual(new byte[]{255,0,0})&&wire.Skip(5+512*3).Take(3).SequenceEqual(new byte[]{0,0,255})&&wire.Skip(5+1024*3).Take(3).SequenceEqual(new byte[]{0,255,0}),"port packet order");
+using var largeMock=new Fake([1,5,65,2,0,65,65,65,65,65,65,65]);
+new Protocol(largeMock).Initialize(512);
+Check(largeMock.Writes[5].SequenceEqual(new byte[]{76,2,0}),"large stride handshake");
+foreach(var prof in new[]{MatrixProfile.Small,large})
+foreach(var effect in Enum.GetValues<BackgroundEffect>())
+{
+    var settings=new BackgroundSettings(effect,red,blue,40,1,4);
+    var bg=BackgroundEngine.Render(prof,settings,.37);
+    Check(bg.Length==prof.Count&&bg.All(c=>c.R<=102&&c.G<=102&&c.B<=102),"background "+prof.Width+" "+effect);
+    Check(BackgroundEngine.Render(prof,settings with{Brightness=0},.37).All(c=>c==black),"background zero "+effect);
+}
+var grad=BackgroundEngine.Render(large,new(BackgroundEffect.GradientHorizontal,red,blue,100,1,4),0);
+Check(grad[0]==red&&grad[95]==blue&&grad[31]!=grad[32],"continuous horizontal gradient across ports");
+var vert=BackgroundEngine.Render(large,new(BackgroundEffect.GradientVertical,red,blue,100,1,4),0);
+Check(vert[0]==red&&vert[15*96]==blue,"vertical gradient");
+var loopSettings=new BackgroundSettings(BackgroundEffect.LoopHorizontal,red,blue,100,1,4);
+Check(BackgroundEngine.Render(large,loopSettings,0).SequenceEqual(BackgroundEngine.Render(large,loopSettings,1)),"loop period");
+var composed=TextEngine.Render(large,single,Motion.Static,Alignment.Left,0,25,red,blue,vert,ColorEffect.Solid);
+Check(composed[7*96]==red&&composed[7*96+1]==vert[7*96+1],"text foreground independent of background");
+Check(TextEngine.ScaleMask(glyph,2).Height==14,"large pixel font");
+Check(TextEngine.PixelFont("é",5,7,1).Width==TextEngine.PixelFont("e\u0301",5,7,1).Width,"Unicode normalization");
+Check(TextEngine.PixelFont("😀",5,7,1).Width==5,"one replacement per Unicode scalar");
 Console.WriteLine("OK_MATRIX_STUDIO_CORE_TESTS");
 sealed class Fake(byte[] responses):ITransport
 {

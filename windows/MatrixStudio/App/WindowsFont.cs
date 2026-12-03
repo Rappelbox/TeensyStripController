@@ -11,7 +11,7 @@ static class WindowsFont
     public static TextMask Build(string text,string family,int size,int spacing,bool bold,bool italic)
     {
         var face=new Typeface(new FontFamily(family),italic?FontStyles.Italic:FontStyles.Normal,bold?FontWeights.Bold:FontWeights.Normal,FontStretches.Normal);
-        if(string.IsNullOrEmpty(text))return new(1,8,new byte[8]);
+        if(string.IsNullOrEmpty(text))return new(1,Math.Clamp(size,1,16),new byte[Math.Clamp(size,1,16)]);
         // Render at 4x resolution, then fit glyph ink to the chosen LED height.
         const double em=32;
         var runs=text.EnumerateRunes().Select(r=>new FormattedText(r.ToString(),CultureInfo.CurrentUICulture,FlowDirection.LeftToRight,face,em,Brushes.White,1)).ToArray();
@@ -19,7 +19,7 @@ static class WindowsFont
         double scale=size/h;
         double width=runs.Sum(r=>r.WidthIncludingTrailingWhitespace+spacing/scale)+8;
         int w=Math.Clamp((int)Math.Ceiling(width*scale),1,8192);
-        int height=Math.Clamp(size,1,8);
+        int height=Math.Clamp(size,1,16);
         var visual=new DrawingVisual();
         using(var dc=visual.RenderOpen())
         {

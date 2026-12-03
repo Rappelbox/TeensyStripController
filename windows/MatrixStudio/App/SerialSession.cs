@@ -23,12 +23,12 @@ sealed class SerialSession
     byte[]? latest;
     public double Fps { get; private set; }
     public Task Completion=>worker;
-    public SerialSession(string port, Action<string> ready)
+    public SerialSession(string port, MatrixProfile profile, Action<string> ready)
     {
         worker=Task.Run(async ()=>{
             using var transport=new SerialTransport(port);
             var protocol=new Protocol(transport);
-            ready(protocol.Initialize());
+            ready(protocol.Initialize(profile.Stride));
             var clock=Stopwatch.StartNew();
             double due=0, measured=0; int frames=0;
             try
@@ -49,7 +49,7 @@ sealed class SerialSession
             {
                 // Best effort on orderly stop; do not send new commands after a protocol failure.
                 if(stop.IsCancellationRequested)
-                    protocol.Show(Matrix.Packet(new Rgb[Matrix.Count],0,"GRB"));
+                    protocol.Show(profile.Packet(new Rgb[profile.Count],0,"GRB"));
             }
         });
     }
