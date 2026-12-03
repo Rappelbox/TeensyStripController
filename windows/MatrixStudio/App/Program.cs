@@ -7,6 +7,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using MatrixStudio.Core;
+using Matrix = MatrixStudio.Core.Matrix;
 namespace MatrixStudio;
 
 static class Program
