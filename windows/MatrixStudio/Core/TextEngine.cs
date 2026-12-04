@@ -103,7 +103,7 @@ public static class TextEngine
     }
     public static TextMask PixelFont(string text,int width,int height,int spacing)
     {
-        if(width<3||width>5||height<5||height>7||spacing<0||spacing>8||text.Length>512)throw new ArgumentException("Invalid font settings");
+        if(width<3||width>6||height<5||height>8||spacing<0||spacing>8||text.Length>512)throw new ArgumentException("Invalid font settings");
         var chars=text.Normalize(NormalizationForm.FormC).EnumerateRunes().ToArray();
         int w=Math.Max(1,chars.Length*(width+spacing)-spacing);
         var pixels=new byte[w*height];

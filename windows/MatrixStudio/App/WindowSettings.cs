@@ -1,0 +1,50 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows;
+using System.Windows.Interop;
+using System.Runtime.InteropServices;
+namespace MatrixStudio;
+sealed partial class MainWindow
+{
+    sealed record WindowSettings(double Left,double Top,double Width,double Height,bool Maximized,string Language,string Port);
+    static string SettingsPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TeensyMatrixStudio","window.json");
+    string? savedPort;
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
+    void RestoreWindowSettings()
+    {
+        try
+        {
+            if(!File.Exists(SettingsPath))return;
+            var s=JsonSerializer.Deserialize<WindowSettings>(File.ReadAllText(SettingsPath));
+            if(s==null)return;
+            int language=languageCodes.IndexOf(s.Language);if(language>=0)languages.SelectedIndex=language;
+            savedPort=s.Port;
+            if(!double.IsFinite(s.Left)||!double.IsFinite(s.Top)||!double.IsFinite(s.Width)||!double.IsFinite(s.Height)||s.Width<MinWidth||s.Height<MinHeight||s.Width>20000||s.Height>20000)return;
+            var bounds=new Rect(s.Left,s.Top,s.Width,s.Height);
+            var desktop=new Rect(SystemParameters.VirtualScreenLeft,SystemParameters.VirtualScreenTop,SystemParameters.VirtualScreenWidth,SystemParameters.VirtualScreenHeight);
+            var overlap=Rect.Intersect(bounds,desktop);
+            if(overlap.IsEmpty||overlap.Width<100||overlap.Height<100)return;
+            WindowStartupLocation=WindowStartupLocation.Manual;Left=s.Left;Top=s.Top;Width=s.Width;Height=s.Height;
+            Loaded+=(_,_)=>{
+                if(MonitorFromWindow(new WindowInteropHelper(this).Handle,0)==IntPtr.Zero)
+                {
+                    var work=SystemParameters.WorkArea;Width=Math.Min(Width,Math.Max(MinWidth,work.Width));Height=Math.Min(Height,Math.Max(MinHeight,work.Height));
+                    Left=work.Left;Top=work.Top;
+                }
+                if(s.Maximized)WindowState=WindowState.Maximized;
+            };
+        }catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException or ArgumentException){}
+    }
+    void SaveWindowSettings()
+    {
+        try
+        {
+            var r=RestoreBounds;
+            if(r.IsEmpty||!double.IsFinite(r.Left)||!double.IsFinite(r.Top)||!double.IsFinite(r.Width)||!double.IsFinite(r.Height))return;
+            var s=new WindowSettings(r.Left,r.Top,r.Width,r.Height,WindowState==WindowState.Maximized,
+                languages.SelectedIndex>=0?languageCodes[languages.SelectedIndex]:"en",ports.SelectedItem as string??"");
+            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
+            string temp=SettingsPath+".tmp";File.WriteAllText(temp,JsonSerializer.Serialize(s));File.Move(temp,SettingsPath,true);
+        }catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException){}
+    }
+}

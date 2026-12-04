@@ -79,6 +79,28 @@ foreach(var lang in new[]{"de","sl"})
     var translated=System.IO.File.ReadLines(System.IO.Path.Combine("languages",lang+".ini"),System.Text.Encoding.UTF8).Where(l=>l.Contains('=')).Select(l=>l.Split('=',2)[0]).ToHashSet();
     Check(keys.SetEquals(translated),"language completeness "+lang);
 }
+Check(FontCatalog.Names(8).Contains("Pixel 5x8")&&FontCatalog.Names(8).Contains("Pixel 6x8")&&!FontCatalog.Names(8).Contains("Pixel 10x14"),"small font filter");
+Check(FontCatalog.Names(16).Contains("Pixel 10x14"),"large font filter");
+foreach(var name in FontCatalog.Names(8))Check(FontCatalog.Build(name,"ČAS",1).Height<=8,"font fits "+name);
+Check(FontCatalog.Build("Pixel 5x8","A",0).Height==8&&FontCatalog.Build("Pixel 6x8","A",0).Width==6,"8 pixel fonts");
+var scene=new Scene{Text="ČAS €",Font="Pixel 5x8",Seconds=2};
+var scene2=scene with{Text="NEXT",BackgroundOnly=true,Seconds=3};
+foreach(var cfg in new[]{new Configuration{Kind="preset",Current=scene},new Configuration{Kind="playlist",Entries=[scene,scene2]},new Configuration{Kind="project",Current=scene,Entries=[scene2],Device=new DeviceProfile(1)}})
+{
+    var decoded=ConfigurationCodec.Decode(ConfigurationCodec.Encode(cfg));
+    Check(decoded.Kind==cfg.Kind&&decoded.Current==cfg.Current&&decoded.Entries.SequenceEqual(cfg.Entries)&&decoded.Device==cfg.Device,"configuration round trip "+cfg.Kind);
+}
+foreach(var bad in new[]{"{}", "{\"version\":2,\"kind\":\"playlist\"}","{\"version\":1,\"kind\":\"preset\"}"})
+{try{ConfigurationCodec.Decode(bad);throw new Exception("Invalid config accepted");}catch(InvalidDataException){Console.WriteLine("OK invalid config rejected");}}
+try{ConfigurationCodec.ValidateScene(scene with{Seconds=0});throw new Exception("Invalid duration accepted");}catch(InvalidDataException){Console.WriteLine("OK invalid duration rejected");}
+var player=new PlaylistPlayer(new Random(5));
+player.Start([scene,scene2],RepeatMode.Once,0);
+Check(player.Index==0&&!player.Tick(1),"playlist initial");
+player.TogglePause(1);Check(!player.Tick(10)&&player.Elapsed(10)==1,"playlist pause");
+player.TogglePause(10);Check(player.Tick(11)&&player.Index==1,"playlist resume and advance");
+Check(player.Tick(14)&&!player.Active,"playlist once ends");
+player.Start([scene,scene2],RepeatMode.Loop,0);player.Next(1);player.Next(2);Check(player.Index==0,"playlist loop");
+player.Start([scene,scene2],RepeatMode.Shuffle,0);int first=player.Index;player.Next(1);Check(player.Index!=first,"shuffle no repeat within pass");
 Console.WriteLine("OK_MATRIX_STUDIO_CORE_TESTS");
 sealed class Fake(byte[] responses):ITransport
 {

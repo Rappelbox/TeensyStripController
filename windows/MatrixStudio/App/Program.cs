@@ -24,7 +24,7 @@ static class Program
         return app.Run(new MainWindow());
     }
 }
-sealed class MainWindow : Window
+sealed partial class MainWindow : Window
 {
     readonly ComboBox ports=new(), orders=new(), modes=new(), languages=new(), fonts=new(), motion=new(), alignment=new(), effects=new(), profiles=new(), wiringModes=new(), backgrounds=new();
     readonly TextBox message=new(){Text="HELLO WORLD",MaxLength=512,MinWidth=0}, primary=new(){Text="#00C8FF",MinWidth=0}, secondary=new(){Text="#ED36AB",Width=90}, background=new(){Text="#000000",Width=90}, background2=new(){Text="#1648C8",Width=90};
@@ -57,7 +57,7 @@ sealed class MainWindow : Window
     bool ready, closing, allowingClose;
     public MainWindow(bool selfTest=false)
     {
-        Title="Teensy Matrix Studio 0.2.2"; Width=1440;Height=1050;MinWidth=980;MinHeight=620;
+        Title="Teensy Matrix Studio 0.3.0"; Width=1440;Height=1050;MinWidth=980;MinHeight=620;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         ControlTheme.Apply(this);
         var panel=new StackPanel{Margin=new Thickness(20),MaxWidth=1580};
@@ -84,8 +84,7 @@ sealed class MainWindow : Window
         var columns=Columns(3);
         var textPanel=new StackPanel();textPanel.Children.Add(Heading("TextSection"));
         message.HorizontalContentAlignment=HorizontalAlignment.Center;Field(textPanel,"Message",message);
-        foreach(var name in new[]{"Pixel 5x7","Pixel 4x6","Pixel 3x5","Pixel 10x14"}.Concat(Fonts.SystemFontFamilies.Select(f=>f.Source).OrderBy(f=>f)))fonts.Items.Add(name);
-        fonts.SelectedIndex=0;Field(textPanel,"Font",fonts);Field(textPanel,"Motion",motion);
+        RefreshFonts();Field(textPanel,"Font",fonts);Field(textPanel,"Motion",motion);
         Field(textPanel,"Speed",SliderField(speed,textSpeedValue));Field(textPanel,"Alignment",alignment);
         var foreground=new StackPanel();foreground.Children.Add(Heading("ForegroundSection"));
         Field(foreground,"Effect",effects);Field(foreground,"Primary",ColorField(primary));Field(foreground,"Secondary",ColorField(secondary));
@@ -101,6 +100,8 @@ sealed class MainWindow : Window
         Put(levels,Card(master,20),0);Put(levels,Card(bgLevel,20),1);panel.Children.Add(levels);
         var controls=Columns(3);controls.Margin=new Thickness(0,20,0,20);Put(controls,modes,0);Put(controls,start,1);Put(controls,stopText,2);
         start.Background=ControlTheme.Brush("#176C56");stopText.Background=ControlTheme.Brush("#39516A");panel.Children.Add(controls);
+        BuildPlaylist(panel);
+        editorGroups.AddRange(new UIElement[]{device,columns,levels,controls});
         status.TextAlignment=fps.TextAlignment=TextAlignment.Center;status.TextWrapping=TextWrapping.Wrap;panel.Children.Add(status);panel.Children.Add(fps);
         foreach(var field in new[]{primary,secondary,background,background2})field.ToolTip="#RRGGBB";
         start.Click+=(_,_)=>{textRunning=true;startTime=clock.Elapsed.TotalSeconds;modes.SelectedIndex=8;};
@@ -121,10 +122,10 @@ sealed class MainWindow : Window
             }
         languages.SelectionChanged+=(_,_)=>{if(languages.SelectedIndex>=0)LoadLanguage(languageCodes[languages.SelectedIndex]);};
         languages.SelectedIndex=0;
-        if(!selfTest){RefreshPorts();timer.Tick+=(_,_)=>RenderFrame();timer.Start();}
+        if(!selfTest){RestoreWindowSettings();RefreshPorts();timer.Tick+=(_,_)=>RenderFrame();timer.Start();}
         Closing+=async (_,e)=>{
             if(allowingClose)return;
-            e.Cancel=true;if(closing)return;closing=true;timer.Stop();
+            e.Cancel=true;if(closing)return;closing=true;timer.Stop();if(!selfTest)SaveWindowSettings();
             if(session is {} s){s.Stop();try{await s.Completion;}catch{}}
             allowingClose=true;Close();
         };
@@ -205,6 +206,18 @@ sealed class MainWindow : Window
         var picker=new ColorPickerWindow(new Rgb(18,171,52),window.T);
         picker.Measure(new Size(480,600));picker.Arrange(new Rect(0,0,480,600));
         if(picker.Selected!=new Rgb(18,171,52))throw new Exception("Picker initial value");
+        window.profiles.SelectedIndex=0;
+        if(window.fonts.Items.Contains("Pixel 10x14")||!window.fonts.Items.Contains("Pixel 5x8")||!window.fonts.Items.Contains("Pixel 6x8"))throw new Exception("Small font filter");
+        window.profiles.SelectedIndex=1;
+        if(!window.fonts.Items.Contains("Pixel 10x14"))throw new Exception("Large font filter");
+        window.primary.Text="#123456";
+        var scene=window.CaptureScene() with{Text="ČAS",Font="Pixel 5x8",Seconds=2};
+        window.entries.Add(scene);window.entries.Add(scene with{Text="NEXT",BackgroundOnly=true});
+        window.PlayPlaylist();window.RenderFrame();
+        if(!window.player.Active||window.message.Text!="ČAS")throw new Exception("Playlist start");
+        window.player.Next(window.clock.Elapsed.TotalSeconds);window.ApplyPlayingScene();
+        if(window.modes.SelectedIndex!=9)throw new Exception("Playlist background");
+        window.StopPlaylist();
         Console.WriteLine("OK_MATRIX_STUDIO_WPF_SMOKE");
     }
     void ChangeProfile()
@@ -214,7 +227,7 @@ sealed class MainWindow : Window
         profile=selected with{Columns=wiringModes.SelectedIndex!=1,RotateMiddle=selected.Ports==3&&rotateMiddle.IsChecked==true};
         rotateMiddle.IsEnabled=profile.Ports==3;
         size.Maximum=profile.Height;mask=null;
-        if(profile.Height==8&&fonts.SelectedIndex==3)fonts.SelectedIndex=0;
+        RefreshFonts();
         bitmap=new WriteableBitmap(profile.Width,profile.Height,96,96,PixelFormats.Bgr32,null);image.Source=bitmap;
         UpdateWiring();
     }
@@ -245,11 +258,11 @@ sealed class MainWindow : Window
         string key=System.Text.Json.JsonSerializer.Serialize(new object[]{message.Text,family,gap,h,isBold,isItalic});
         if(mask==null||key!=maskKey)
         {
-            mask=fonts.SelectedIndex switch{0=>TextEngine.PixelFont(message.Text,5,7,gap),1=>TextEngine.PixelFont(message.Text,4,6,gap),2=>TextEngine.PixelFont(message.Text,3,5,gap),3=>TextEngine.ScaleMask(TextEngine.PixelFont(message.Text,5,7,gap),2),_=>WindowsFont.Build(message.Text,family,h,gap,isBold,isItalic)};
+            mask=FontCatalog.IsPixel(family)?FontCatalog.Build(family,message.Text,gap):WindowsFont.Build(message.Text,family,h,gap,isBold,isItalic);
             maskKey=key;
         }
         ReadColor(primary,ref lastPrimary);ReadColor(secondary,ref lastSecondary);
-        return TextEngine.Render(profile,mask,(Motion)Math.Max(0,motion.SelectedIndex),(Alignment)Math.Max(0,alignment.SelectedIndex),now-startTime,speed.Value,lastPrimary,lastSecondary,bg,(ColorEffect)Math.Max(0,effects.SelectedIndex));
+        return TextEngine.Render(profile,mask,(Motion)Math.Max(0,motion.SelectedIndex),(Alignment)Math.Max(0,alignment.SelectedIndex),player.Active?player.Elapsed(now):now-startTime,speed.Value,lastPrimary,lastSecondary,bg,(ColorEffect)Math.Max(0,effects.SelectedIndex));
     }
     string T(string key)=>translations.TryGetValue(key,out var s)?s:key;
     void LoadLanguage(string lang)
@@ -281,11 +294,11 @@ sealed class MainWindow : Window
         refresh.Content=T("Refresh");connect.Content=T(session==null?"Connect":"Disconnect");
         modes.ToolTip=T("Test");
         status.Text=T(session==null?"Offline":ready?"Online":"Connecting");
-        loadingLanguage=false;ChangeProfile();UpdateMetrics();
+        loadingLanguage=false;ChangeProfile();UpdateMetrics();TranslatePlaylist();
     }
     void RefreshPorts()
     {
-        var old=ports.SelectedItem as string;ports.Items.Clear();
+        var old=ports.SelectedItem as string??savedPort;ports.Items.Clear();
         foreach(var p in SerialPort.GetPortNames().OrderBy(x=>x))ports.Items.Add(p);
         if(old!=null&&ports.Items.Contains(old))ports.SelectedItem=old;else if(ports.Items.Count>0)ports.SelectedIndex=0;
     }
@@ -309,7 +322,7 @@ sealed class MainWindow : Window
         if(profile.Height==8&&fonts.SelectedIndex==3)fonts.SelectedIndex=0;
         bool windowsFont=fonts.SelectedIndex>=4;
         size.IsEnabled=bold.IsEnabled=italic.IsEnabled=windowsFont;
-        backgroundPhase+=Math.Clamp(now-previousFrameTime,0,.2)*backgroundSpeed.Value;previousFrameTime=now;
+        if(player.Active)backgroundPhase=player.Elapsed(now)*backgroundSpeed.Value;else backgroundPhase+=Math.Clamp(now-previousFrameTime,0,.2)*backgroundSpeed.Value;previousFrameTime=now;
         UpdateMetrics();textSpeedValue.Text=$"{speed.Value:F0}";fontSizeValue.Text=$"{size.Value:F0} px";spacingValue.Text=$"{spacing.Value:F0} px";
         bgLevelValue.Text=$"{backgroundLevel.Value:F0}%";masterValue.Text=$"{brightness.Value:F0}%";speedValue.Text=$"{backgroundSpeed.Value:F1}";scaleValue.Text=$"{patternScale.Value:F0}";
         int output=modes.SelectedIndex;

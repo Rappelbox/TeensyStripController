@@ -1,4 +1,4 @@
-# Teensy Matrix Studio 0.2.2 (development)
+# Teensy Matrix Studio 0.3.0 (development)
 Independent Windows 10/11 x64 matrix controller. Teensy 4.0, firmware 1.5, 56x8 WS2812B on port 1 or 96x16 across ports 1–3, default vertical serpentine, top-left start. No DOF integration; no changes to firmware or other apps.
 
 ## Build and run
@@ -23,3 +23,8 @@ Backgrounds: off, solid, horizontal/vertical gradient and seamless gradient loop
 
 ## 0.2.2 Professional Control
 Three equal control columns for text, foreground and background, dark navy theme, centered fields and 20 WPF device-independent pixel spacing between field groups. Both master and background brightness remain visible. Each of the four color fields accepts #RRGGBB or opens an HSV picker (click its swatch, Apply or Cancel). English, German and Slovenian UTF-8 INI files are included; add a new INI file with LanguageName=... for additional languages. Slovenian Č/Š/Ž and lowercase equivalents are available in the built-in uppercase bitmap font. No changes to firmware or serial protocol.
+
+## 0.3.0 playlists and configuration
+Both 8-pixel bitmap faces (5x8, 6x8) are resampled from the existing font. The font list filters by the active matrix height; Windows font size is bounded by the matrix. Choose Text output or Background only, edit the settings, enter a scene name and duration (1–3600 s), and Add. Preview loads the selected scene and plays it. Update captures current settings; duplicate, delete, clear, move and drag reorder entries. Play playlist supports once, loop and shuffled passes, pause/resume and manual navigation. Playback locks the editor until Stop playlist; Stop and end of a one-shot list turn the output black. Maximum 100 entries. Transitions are direct; no firmware changes.
+
+Export/Import preset (.tms-preset), playlist (.tms-playlist), or project (.tms-project), versioned UTF-8 JSON. Import validates contents before applying, stops output and requires disconnection for projects. A project includes matrix/wiring/color order but not COM port or language. Unsupported fonts are substituted on playback without changing stored entries. Window geometry, maximized state, language and last COM port are saved locally under %LOCALAPPDATA%/TeensyMatrixStudio/window.json. Restore uses the available desktop; no auto-connect. No controller storage or firmware updater in this version.
