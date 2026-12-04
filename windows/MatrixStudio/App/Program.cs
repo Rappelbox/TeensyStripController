@@ -104,9 +104,9 @@ sealed partial class MainWindow : Window
         editorGroups.AddRange(new UIElement[]{device,columns,levels,controls});
         status.TextAlignment=fps.TextAlignment=TextAlignment.Center;status.TextWrapping=TextWrapping.Wrap;panel.Children.Add(status);panel.Children.Add(fps);
         foreach(var field in new[]{primary,secondary,background,background2})field.ToolTip="#RRGGBB";
-        start.Click+=(_,_)=>{textRunning=true;startTime=clock.Elapsed.TotalSeconds;modes.SelectedIndex=8;};
+        start.Click+=(_,_)=>{sceneBackgroundOnly=false;textRunning=true;startTime=clock.Elapsed.TotalSeconds;modes.SelectedIndex=8;};
         stopText.Click+=(_,_)=>{textRunning=false;modes.SelectedIndex=0;};
-        modes.SelectionChanged+=(_,_)=>{if(loadingLanguage)return;if(modes.SelectedIndex==8&&!textRunning){textRunning=true;startTime=clock.Elapsed.TotalSeconds;}else if(modes.SelectedIndex>=0&&modes.SelectedIndex!=8)textRunning=false;};
+        modes.SelectionChanged+=(_,_)=>{if(loadingLanguage||applyingScene)return;if(modes.SelectedIndex==8)sceneBackgroundOnly=false;else if(modes.SelectedIndex==9)sceneBackgroundOnly=true;if(modes.SelectedIndex==8&&!textRunning){textRunning=true;startTime=clock.Elapsed.TotalSeconds;}else if(modes.SelectedIndex>=0&&modes.SelectedIndex!=8)textRunning=false;};
         profiles.SelectionChanged+=(_,_)=>ChangeProfile();wiringModes.SelectionChanged+=(_,_)=>ChangeProfile();rotateMiddle.Checked+=(_,_)=>ChangeProfile();rotateMiddle.Unchecked+=(_,_)=>ChangeProfile();
         AddLanguage("en","English");AddLanguage("de","Deutsch");AddLanguage("sl","Slovenščina");
         var langDir=Path.Combine(AppContext.BaseDirectory,"languages");
@@ -215,9 +215,11 @@ sealed partial class MainWindow : Window
         window.entries.Add(scene);window.entries.Add(scene with{Text="NEXT",BackgroundOnly=true});
         window.PlayPlaylist();window.RenderFrame();
         if(!window.player.Active||window.message.Text!="ČAS")throw new Exception("Playlist start");
-        window.player.Next(window.clock.Elapsed.TotalSeconds);window.ApplyPlayingScene();
+        window.AdvancePlaylist(window.clock.Elapsed.TotalSeconds+3);
         if(window.modes.SelectedIndex!=9)throw new Exception("Playlist background");
         window.StopPlaylist();
+        window.ApplyScene(scene with{BackgroundOnly=true},false);
+        if(window.modes.SelectedIndex!=0||!window.CaptureScene().BackgroundOnly)throw new Exception("Stopped import retains background-only mode");
         Console.WriteLine("OK_MATRIX_STUDIO_WPF_SMOKE");
     }
     void ChangeProfile()
@@ -319,8 +321,8 @@ sealed partial class MainWindow : Window
     void RenderFrame()
     {
         double now=clock.Elapsed.TotalSeconds;
-        if(profile.Height==8&&fonts.SelectedIndex==3)fonts.SelectedIndex=0;
-        bool windowsFont=fonts.SelectedIndex>=4;
+        AdvancePlaylist(now);
+        bool windowsFont=!FontCatalog.IsPixel(fonts.SelectedItem as string??"Pixel 5x7");
         size.IsEnabled=bold.IsEnabled=italic.IsEnabled=windowsFont;
         if(player.Active)backgroundPhase=player.Elapsed(now)*backgroundSpeed.Value;else backgroundPhase+=Math.Clamp(now-previousFrameTime,0,.2)*backgroundSpeed.Value;previousFrameTime=now;
         UpdateMetrics();textSpeedValue.Text=$"{speed.Value:F0}";fontSizeValue.Text=$"{size.Value:F0} px";spacingValue.Text=$"{spacing.Value:F0} px";

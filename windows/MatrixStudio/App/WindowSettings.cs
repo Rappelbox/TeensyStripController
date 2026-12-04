@@ -23,7 +23,7 @@ sealed partial class MainWindow
             var bounds=new Rect(s.Left,s.Top,s.Width,s.Height);
             var desktop=new Rect(SystemParameters.VirtualScreenLeft,SystemParameters.VirtualScreenTop,SystemParameters.VirtualScreenWidth,SystemParameters.VirtualScreenHeight);
             var overlap=Rect.Intersect(bounds,desktop);
-            if(overlap.IsEmpty||overlap.Width<100||overlap.Height<100)return;
+            if(overlap.IsEmpty||overlap.Width<100||overlap.Height<100){Width=Math.Min(s.Width,Math.Max(MinWidth,SystemParameters.WorkArea.Width));Height=Math.Min(s.Height,Math.Max(MinHeight,SystemParameters.WorkArea.Height));if(s.Maximized)WindowState=WindowState.Maximized;return;}
             WindowStartupLocation=WindowStartupLocation.Manual;Left=s.Left;Top=s.Top;Width=s.Width;Height=s.Height;
             Loaded+=(_,_)=>{
                 if(MonitorFromWindow(new WindowInteropHelper(this).Handle,0)==IntPtr.Zero)

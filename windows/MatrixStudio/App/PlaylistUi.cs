@@ -22,7 +22,7 @@ sealed partial class MainWindow
     readonly TextBlock playlistStatus=new(){TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap};
     string[]? systemFonts;
     Point dragStart;
-    bool applyingScene;
+    bool applyingScene,sceneBackgroundOnly;
     void RefreshFonts()
     {
         string old=fonts.SelectedItem as string??"Pixel 5x7";
@@ -93,10 +93,10 @@ sealed partial class MainWindow
     Scene CaptureScene()
     {
         if(!double.TryParse(duration.Text.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out double seconds))throw new InvalidDataException(T("InvalidDuration"));
-        var s=new Scene{Name=string.IsNullOrWhiteSpace(sceneName.Text)?(modes.SelectedIndex==9?T("BackgroundOnly"):message.Text[..Math.Min(message.Text.Length,128)]):sceneName.Text,
+        var s=new Scene{Name=string.IsNullOrWhiteSpace(sceneName.Text)?(sceneBackgroundOnly?T("BackgroundOnly"):message.Text[..Math.Min(message.Text.Length,128)]):sceneName.Text,
             Text=message.Text,Font=fonts.SelectedItem as string??"Pixel 5x7",FontSize=(int)size.Value,Spacing=(int)spacing.Value,Bold=bold.IsChecked==true,Italic=italic.IsChecked==true,
             Motion=(Motion)Math.Max(0,motion.SelectedIndex),Alignment=(Alignment)Math.Max(0,alignment.SelectedIndex),TextSpeed=speed.Value,
-            Foreground=(ColorEffect)Math.Max(0,effects.SelectedIndex),Primary=primary.Text,Secondary=secondary.Text,BackgroundOnly=modes.SelectedIndex==9,
+            Foreground=(ColorEffect)Math.Max(0,effects.SelectedIndex),Primary=primary.Text,Secondary=secondary.Text,BackgroundOnly=sceneBackgroundOnly,
             Background=(BackgroundEffect)Math.Max(0,backgrounds.SelectedIndex),BackgroundA=background.Text,BackgroundB=background2.Text,BackgroundBrightness=(int)backgroundLevel.Value,
             BackgroundSpeed=backgroundSpeed.Value,PatternSize=(int)patternScale.Value,MasterBrightness=(int)brightness.Value,Seconds=seconds};
         ConfigurationCodec.ValidateScene(s);return s;
@@ -116,7 +116,7 @@ sealed partial class MainWindow
             motion.SelectedIndex=(int)s.Motion;alignment.SelectedIndex=(int)s.Alignment;speed.Value=s.TextSpeed;effects.SelectedIndex=(int)s.Foreground;
             primary.Text=s.Primary;secondary.Text=s.Secondary;background.Text=s.BackgroundA;background2.Text=s.BackgroundB;
             backgrounds.SelectedIndex=(int)s.Background;backgroundLevel.Value=s.BackgroundBrightness;backgroundSpeed.Value=s.BackgroundSpeed;patternScale.Value=s.PatternSize;brightness.Value=s.MasterBrightness;
-            mask=null;startTime=clock.Elapsed.TotalSeconds;backgroundPhase=0;textRunning=play&&!s.BackgroundOnly;
+            mask=null;startTime=clock.Elapsed.TotalSeconds;backgroundPhase=0;textRunning=play&&!s.BackgroundOnly;sceneBackgroundOnly=s.BackgroundOnly;
             modes.SelectedIndex=play?(s.BackgroundOnly?9:8):0;
         }finally{applyingScene=false;}
     }
@@ -169,7 +169,7 @@ sealed partial class MainWindow
         var d=new OpenFileDialog{Filter="Matrix Studio (*.tms-preset;*.tms-playlist;*.tms-project)|*.tms-preset;*.tms-playlist;*.tms-project|JSON (*.json)|*.json"};
         if(d.ShowDialog(this)!=true)return;
         if(new FileInfo(d.FileName).Length>ConfigurationCodec.MaxBytes)throw new InvalidDataException(T("ConfigError"));
-        var c=ConfigurationCodec.Decode(File.ReadAllText(d.FileName,Encoding.UTF8));
+        var c=ConfigurationCodec.Decode(File.ReadAllText(d.FileName,new UTF8Encoding(false,true)));
         if(c.Device!=null&&session!=null)throw new InvalidOperationException(T("DisconnectFirst"));
         if(c.Kind!="preset"&&entries.Count>0&&MessageBox.Show(this,T("ConfirmReplace"),Title,MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
         StopPlaylist();
