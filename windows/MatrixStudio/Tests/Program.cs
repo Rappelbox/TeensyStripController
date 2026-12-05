@@ -103,8 +103,8 @@ player.Start([scene,scene2],RepeatMode.Loop,0);player.Next(1);player.Next(2);Che
 player.Start([scene,scene2],RepeatMode.Shuffle,0);int first=player.Index;player.Next(1);Check(player.Index!=first,"shuffle no repeat within pass");
 var cycleScene=scene with{DurationMode=DurationMode.Cycles,Cycles=3,Motion=Motion.Left,TextSpeed=10};
 var cm=FontCatalog.Build(cycleScene.Font,cycleScene.Text,cycleScene.Spacing);
-Check(SceneTiming.Duration(cycleScene,MatrixProfile.Small,cm)==3*(56+cm.Width+1)/10d,"horizontal cycle count");
-Check(SceneTiming.Duration(cycleScene with{Motion=Motion.Up},large,cm)==3*(16+cm.Height+1)/10d,"vertical cycle count");
+Check(Math.Abs(SceneTiming.Duration(cycleScene,MatrixProfile.Small,cm)-3*(56+cm.Width+1)/10d)<1e-9,"horizontal cycle count");
+Check(Math.Abs(SceneTiming.Duration(cycleScene with{Motion=Motion.Up},large,cm)-3*(16+cm.Height+1)/10d)<1e-9,"vertical cycle count");
 var bgCycle=cycleScene with{BackgroundOnly=true,Background=BackgroundEffect.Plasma,BackgroundSpeed=.5};
 Check(SceneTiming.Duration(bgCycle,large)==60,"plasma full period");
 Check(SceneTiming.Source(bgCycle with{BackgroundSpeed=0})==CycleSource.None,"static background not cyclic");
@@ -126,6 +126,13 @@ var newConfig=new Configuration{Kind="preset",Current=cycleScene with{Transition
 Check(ConfigurationCodec.Decode(ConfigurationCodec.Encode(newConfig)).Current==newConfig.Current,"new configuration roundtrip");
 var oldConfig=ConfigurationCodec.Decode("{\"version\":1,\"kind\":\"preset\",\"current\":{\"text\":\"OLD\",\"seconds\":12}}");
 Check(oldConfig.Version==2&&oldConfig.Current!.Seconds==12&&oldConfig.Current.DurationMode==DurationMode.Time&&oldConfig.Current.Transition==TransitionMode.Direct,"legacy configuration migration");
+player.Start([scene with{Transition=TransitionMode.FadeBlack,TransitionSeconds=1},nextScene],RepeatMode.Loop,0);
+Check(player.TransitionDuration==0,"no transition on first entry");
+player.Next(2);Check(player.TransitionDuration==2,"manual next transition");
+player.Next(3);Check(player.Index==0&&player.TransitionDuration==1,"loop wrap transition");
+player.Next(4);player.Previous(5);Check(player.Index==0&&player.TransitionDuration==1,"manual previous transition");
+try{ConfigurationCodec.ValidateScene(bgCycle with{BackgroundSpeed=0});throw new Exception("Static cycle accepted");}catch(InvalidDataException){Console.WriteLine("OK static cycle rejected");}
+try{ConfigurationCodec.ValidateScene(scene with{TransitionSeconds=11});throw new Exception("Invalid transition accepted");}catch(InvalidDataException){Console.WriteLine("OK invalid transition rejected");}
 Console.WriteLine("OK_MATRIX_STUDIO_CORE_TESTS");
 sealed class Fake(byte[] responses):ITransport
 {

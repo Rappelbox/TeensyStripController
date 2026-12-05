@@ -269,7 +269,7 @@ sealed partial class MainWindow : Window
         string key=System.Text.Json.JsonSerializer.Serialize(new object[]{message.Text,family,gap,h,isBold,isItalic});
         if(mask==null||key!=maskKey)
         {
-            mask=FontCatalog.IsPixel(family)?FontCatalog.Build(family,message.Text,gap):WindowsFont.Build(message.Text,family,h,gap,isBold,isItalic);
+            mask=player.Active&&player.Current is {} scene&&playlistMasks.TryGetValue(scene,out var prepared)?prepared:FontCatalog.IsPixel(family)?FontCatalog.Build(family,message.Text,gap):WindowsFont.Build(message.Text,family,h,gap,isBold,isItalic);
             maskKey=key;
         }
         ReadColor(primary,ref lastPrimary);ReadColor(secondary,ref lastSecondary);

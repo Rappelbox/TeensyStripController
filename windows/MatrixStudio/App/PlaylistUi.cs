@@ -21,6 +21,7 @@ sealed partial class MainWindow
     readonly ComboBox repeatMode=new(),fileKind=new(),durationMode=new(),transitionMode=new();
     readonly TextBox cycles=new(){Text="1"},transitionSeconds=new(){Text="1"};
     Rgb[]? lastOutput,transitionFrom;
+    readonly Dictionary<Scene,TextMask> playlistMasks=new();
     readonly TextBlock playlistStatus=new(){TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap};
     string[]? systemFonts;
     Point dragStart;
@@ -155,14 +156,20 @@ sealed partial class MainWindow
     void PlayPlaylist()
     {
         if(player.Active||entries.Count==0)return;
-        player.Start(entries,(RepeatMode)Math.Max(0,repeatMode.SelectedIndex),clock.Elapsed.TotalSeconds,ResolveDuration);
+        playlistMasks.Clear();
+        var durations=entries.Distinct().ToDictionary(s=>s,ResolveDuration);
+        player.Start(entries,(RepeatMode)Math.Max(0,repeatMode.SelectedIndex),clock.Elapsed.TotalSeconds,s=>durations[s]);
         SetPlaylistLock(true);ApplyPlayingScene();
     }
     double ResolveDuration(Scene raw)
     {
-        var s=FitScene(raw);if(s.DurationMode==DurationMode.Time)return s.Seconds;
+        var s=FitScene(raw);
         TextMask? textMask=null;
-        if(SceneTiming.Source(s)==CycleSource.TextMotion)textMask=FontCatalog.IsPixel(s.Font)?FontCatalog.Build(s.Font,s.Text,s.Spacing):WindowsFont.Build(s.Text,s.Font,s.FontSize,s.Spacing,s.Bold,s.Italic);
+        if(!s.BackgroundOnly)
+        {
+            textMask=FontCatalog.IsPixel(s.Font)?FontCatalog.Build(s.Font,s.Text,s.Spacing):WindowsFont.Build(s.Text,s.Font,s.FontSize,s.Spacing,s.Bold,s.Italic);
+            playlistMasks[raw]=textMask;
+        }
         return SceneTiming.Duration(s,profile,textMask);
     }
     void ApplyPlayingScene()
@@ -173,7 +180,7 @@ sealed partial class MainWindow
     }
     void StopPlaylist()
     {
-        player.Stop();transitionFrom=null;SetPlaylistLock(false);textRunning=false;modes.SelectedIndex=0;
+        player.Stop();transitionFrom=null;playlistMasks.Clear();SetPlaylistLock(false);textRunning=false;modes.SelectedIndex=0;
     }
     void AdvancePlaylist(double now)
     {
