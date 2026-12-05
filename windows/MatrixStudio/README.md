@@ -1,4 +1,4 @@
-# Teensy Matrix Studio 0.3.1 (development)
+# Teensy Matrix Studio 0.3.2 (development)
 Independent Windows 10/11 x64 matrix controller. Teensy 4.0, firmware 1.5, 56x8 WS2812B on port 1 or 96x16 across ports 1–3, default vertical serpentine, top-left start. No DOF integration; no changes to firmware or other apps.
 
 ## Build and run
@@ -31,3 +31,8 @@ Export/Import preset (.tms-preset), playlist (.tms-playlist), or project (.tms-p
 
 ## 0.3.1 scene transitions and animation cycles
 Each scene supports seconds (1–3600) or cycles (1–1000). A cycle uses actual rendered text width/height for scrolling; otherwise animated foreground color takes precedence over animated background. Plasma repeats after ten phase units, other periodic backgrounds after one. Fire and twinkle use a deterministic one-phase loop in counted background mode. Static scenes need time mode. The incoming scene selects direct cut, crossfade or fade through black (0–10 seconds total); no transition on first start, transitions apply between scenes and on loop wrap/manual navigation. The previous output and first incoming frame are blended at their own master brightness; playback time/cycles start only after the transition. Pause freezes both transition and playback. Stop and end of a one-shot list turn black immediately. Configuration schema v2 reads legacy v1 files with time/direct defaults. New files are not guaranteed compatible with older apps. No firmware or protocol changes.
+
+## 0.3.2 tabbed Professional Control and data folders
+The matrix preview and status stay above the tabs; Start text and Stop output stay below them. Home contains text, font, direction, alignment, primary color, speed and master brightness. Animations holds foreground/background effects, advanced font settings and background brightness, plus background-only playback and reset effects. Playlists holds scene editing, transitions and playback. Projects & files holds all import/export controls and an Open data folder button. Device holds connection, matrix mapping, color order, language and test modes. Tabs share the same controls/settings; switching tabs never stops playback. Stop output works even while a playlist is running.
+
+Runtime user data is organized under data/presets, data/playlists, data/projects and data/settings next to the executable. If the application directory is not writable, use %LOCALAPPDATA%/TeensyMatrixStudio/data instead. Exports must be saved in their assigned folder and matching extension; imports can be read from any location. Window settings are migrated by reading the previous window.json if the new one is absent; the old file is not deleted. Existing manually exported files are not moved automatically. Shipped application binaries and languages are unchanged. Firmware/protocol and JSON schema remain unchanged.

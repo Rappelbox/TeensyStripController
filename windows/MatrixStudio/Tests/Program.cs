@@ -133,6 +133,17 @@ player.Next(3);Check(player.Index==0&&player.TransitionDuration==1,"loop wrap tr
 player.Next(4);player.Previous(5);Check(player.Index==0&&player.TransitionDuration==1,"manual previous transition");
 try{ConfigurationCodec.ValidateScene(bgCycle with{BackgroundSpeed=0});throw new Exception("Static cycle accepted");}catch(InvalidDataException){Console.WriteLine("OK static cycle rejected");}
 try{ConfigurationCodec.ValidateScene(scene with{TransitionSeconds=11});throw new Exception("Invalid transition accepted");}catch(InvalidDataException){Console.WriteLine("OK invalid transition rejected");}
+string tempRoot=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"tms-"+Guid.NewGuid().ToString("N"));
+try{
+    var store=new StorageFolders(System.IO.Path.Combine(tempRoot,"data"));store.EnsureWritable();
+    Check(System.IO.Directory.GetDirectories(store.Root).Length==4,"typed data folders");
+    string preset=System.IO.Path.Combine(store.ExportFolder(0),"ČAS.tms-preset");
+    Check(store.IsExportPath(0,preset)&&!store.IsExportPath(1,preset),"typed export paths");
+    Check(!store.IsExportPath(0,System.IO.Path.Combine(store.Root,"outside.tms-preset"))&&!store.IsExportPath(0,System.IO.Path.Combine(store.ExportFolder(0),"wrong.json")),"reject wrong export folder or extension");
+    StorageFolders.WriteAtomic(preset,"ČAS");StorageFolders.WriteAtomic(preset,"ÄÖÜ");
+    Check(System.IO.File.ReadAllText(preset)=="ÄÖÜ"&&System.IO.Directory.GetFiles(store.ExportFolder(0)).Length==1,"UTF8 atomic export");
+    StorageFolders.WriteAtomic(store.WindowFile,"{}");Check(System.IO.File.Exists(store.WindowFile),"window settings folder");
+}finally{if(System.IO.Directory.Exists(tempRoot))System.IO.Directory.Delete(tempRoot,true);}
 Console.WriteLine("OK_MATRIX_STUDIO_CORE_TESTS");
 sealed class Fake(byte[] responses):ITransport
 {

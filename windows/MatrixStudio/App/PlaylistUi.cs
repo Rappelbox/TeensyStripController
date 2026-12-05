@@ -83,7 +83,6 @@ sealed partial class MainWindow
         var playback=Columns(5);i=0;
         foreach(var item in new (string,Action)[]{("PlayList",PlayPlaylist),("PauseResume",()=>player.TogglePause(clock.Elapsed.TotalSeconds)),("StopList",StopPlaylist),("Previous",()=>{if(player.Active){player.Previous(clock.Elapsed.TotalSeconds);ApplyPlayingScene();}}),("Next",()=>{if(player.Active){player.Next(clock.Elapsed.TotalSeconds);ApplyPlayingScene();}})})Put(playback,ActionButton(item.Item1,item.Item2),i++);
         playback.Margin=new Thickness(0,0,0,20);p.Children.Add(playback);
-        var io=Columns(3);Put(io,fileKind,0);Put(io,ActionButton("Import",ImportConfiguration,true),1);Put(io,ActionButton("Export",ExportConfiguration,true),2);p.Children.Add(io);
         playlistStatus.Margin=new Thickness(0,20,0,0);p.Children.Add(playlistStatus);
         var card=Card(p,20);card.Margin=new Thickness(0,0,0,20);parent.Children.Add(card);
     }
@@ -185,27 +184,29 @@ sealed partial class MainWindow
     void AdvancePlaylist(double now)
     {
         if(player.Tick(now))ApplyPlayingScene();
-        if(!player.Active){playlistStatus.Text=$"{entries.Count} / {ConfigurationCodec.MaxEntries} | "+(entries.Any(s=>s.DurationMode==DurationMode.Cycles)?T("MixedDuration"):$"{entries.Sum(s=>s.Seconds):0.##} s");return;}
+        if(!player.Active){globalPlayback.Text="";playlistStatus.Text=$"{entries.Count} / {ConfigurationCodec.MaxEntries} | "+(entries.Any(s=>s.DurationMode==DurationMode.Cycles)?T("MixedDuration"):$"{entries.Sum(s=>s.Seconds):0.##} s");return;}
         var current=player.Current!;
         string progress=player.IsTransitioning(now)?$"{T("Transition")} {player.TransitionProgress(now):P0}":
             current.DurationMode==DurationMode.Cycles?$"{Math.Min(current.Cycles,(int)Math.Floor(player.Elapsed(now)/player.ContentDuration*current.Cycles))}/{current.Cycles} × | {T("Cycle"+SceneTiming.Source(current))}":$"{player.Elapsed(now):0.0}/{player.ContentDuration:0.##} s";
-        playlistStatus.Text=$"{T(player.Paused?"Paused":"Playing")} | {player.Index+1}/{entries.Count} | {progress}";
+        playlistStatus.Text=$"{T(player.Paused?"Paused":"Playing")} | {player.Index+1}/{entries.Count} | {progress}";globalPlayback.Text=playlistStatus.Text;
     }
     void ExportConfiguration()
     {
         int kind=Math.Max(0,fileKind.SelectedIndex);
         string ext=kind==0?"tms-preset":kind==1?"tms-playlist":"tms-project";
-        var d=new SaveFileDialog{Filter=$"Matrix Studio (*.{ext})|*.{ext}",DefaultExt=ext,AddExtension=true};
+        var storage=GetStorage();string folder=storage.ExportFolder(kind);
+        var d=new SaveFileDialog{Filter=$"Matrix Studio (*.{ext})|*.{ext}",DefaultExt=ext,AddExtension=true,InitialDirectory=folder,FileName=kind==0?"preset":kind==1?"playlist":"project",OverwritePrompt=true,RestoreDirectory=true};
         if(d.ShowDialog(this)!=true)return;
+        if(!storage.IsExportPath(kind,d.FileName))throw new InvalidDataException(T("UseExportFolder")+"\n"+folder);
         var cfg=new Configuration{Kind=kind==0?"preset":kind==1?"playlist":"project",Current=kind==1?null:CaptureScene(),
             Entries=kind==0?[]:entries.ToArray(),Repeat=(RepeatMode)Math.Max(0,repeatMode.SelectedIndex),
             Device=kind==2?new DeviceProfile(profiles.SelectedIndex,profile.Columns,profile.RotateMiddle,orders.SelectedItem as string??"GRB"):null};
-        File.WriteAllText(d.FileName,ConfigurationCodec.Encode(cfg),new UTF8Encoding(false));
+        StorageFolders.WriteAtomic(d.FileName,ConfigurationCodec.Encode(cfg));
         status.Text=T("Exported");
     }
     void ImportConfiguration()
     {
-        var d=new OpenFileDialog{Filter="Matrix Studio (*.tms-preset;*.tms-playlist;*.tms-project)|*.tms-preset;*.tms-playlist;*.tms-project|JSON (*.json)|*.json"};
+        var d=new OpenFileDialog{InitialDirectory=GetStorage().ExportFolder(Math.Max(0,fileKind.SelectedIndex)),RestoreDirectory=true,Filter="Matrix Studio (*.tms-preset;*.tms-playlist;*.tms-project)|*.tms-preset;*.tms-playlist;*.tms-project|JSON (*.json)|*.json"};
         if(d.ShowDialog(this)!=true)return;
         if(new FileInfo(d.FileName).Length>ConfigurationCodec.MaxBytes)throw new InvalidDataException(T("ConfigError"));
         var c=ConfigurationCodec.Decode(File.ReadAllText(d.FileName,new UTF8Encoding(false,true)));

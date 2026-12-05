@@ -57,55 +57,89 @@ sealed partial class MainWindow : Window
     bool ready, closing, allowingClose;
     public MainWindow(bool selfTest=false)
     {
-        Title="Teensy Matrix Studio 0.3.1"; Width=1440;Height=1050;MinWidth=980;MinHeight=620;
+        Title="Teensy Matrix Studio 0.3.2"; Width=1280;Height=900;MinWidth=980;MinHeight=620;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         ControlTheme.Apply(this);
-        var panel=new StackPanel{Margin=new Thickness(20),MaxWidth=1580};
-        Content=new ScrollViewer{Content=panel,VerticalScrollBarVisibility=ScrollBarVisibility.Auto,HorizontalScrollBarVisibility=ScrollBarVisibility.Disabled};
-        title.FontSize=26;title.FontWeight=FontWeights.SemiBold;title.TextAlignment=TextAlignment.Center;
-        panel.Children.Add(title);
+        var panel=new Grid{Margin=new Thickness(20),MaxWidth=1580};
+        panel.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        panel.RowDefinitions.Add(new RowDefinition{Height=new GridLength(20)});
+        panel.RowDefinitions.Add(new RowDefinition{Height=new GridLength(1,GridUnitType.Star)});
+        panel.RowDefinitions.Add(new RowDefinition{Height=new GridLength(20)});
+        panel.RowDefinitions.Add(new RowDefinition{Height=GridLength.Auto});
+        Content=panel;
+        var top=new StackPanel();
+        title.FontSize=22;title.FontWeight=FontWeights.SemiBold;title.TextAlignment=TextAlignment.Center;
+        top.Children.Add(title);
         var metrics=Columns(4);metrics.Margin=new Thickness(0,20,0,20);
         Put(metrics,Metric("Profile",matrixValue),0);Put(metrics,Metric("Controller",controllerValue),1);
-        Put(metrics,Metric("FrameRate",rateValue),2);Put(metrics,Metric("Connection",connectionValue),3);panel.Children.Add(metrics);
-        image.Source=bitmap;
+        Put(metrics,Metric("FrameRate",rateValue),2);Put(metrics,Metric("Connection",connectionValue),3);top.Children.Add(metrics);
+        image.Source=bitmap;image.Height=80;image.MinHeight=42;
         RenderOptions.SetBitmapScalingMode(image,BitmapScalingMode.NearestNeighbor);
-        var preview=new StackPanel{Margin=new Thickness(20)};
-        preview.Children.Add(Heading("LivePreview"));preview.Children.Add(image);
-        wiring.TextAlignment=TextAlignment.Center;wiring.TextWrapping=TextWrapping.Wrap;wiring.Margin=new Thickness(0,20,0,0);preview.Children.Add(wiring);
-        panel.Children.Add(Card(preview));
-        var device=Columns(3);device.Margin=new Thickness(0,20,0,20);
-        var d1=new StackPanel();Field(d1,"MatrixProfile",profiles);Field(d1,"WiringMode",wiringModes);d1.Children.Add(rotateMiddle);
-        var d2=new StackPanel();Field(d2,"ComPort",ports);var commands=Columns(2);Put(commands,refresh,0);Put(commands,connect,1);d2.Children.Add(commands);
-        var d3=new StackPanel();Field(d3,"Order",orders);Field(d3,"Language",languages);
-        Put(device,Card(d1,20),0);Put(device,Card(d2,20),1);Put(device,Card(d3,20),2);panel.Children.Add(device);
-        refresh.Click+=(_,_)=>RefreshPorts();connect.Click+=(_,_)=>Toggle();
-        foreach(var s in new[]{"GRB","RGB","RBG","GBR","BRG","BGR"})orders.Items.Add(s);
-        orders.SelectedIndex=0;
-        var columns=Columns(3);
+        var preview=new StackPanel{Margin=new Thickness(20,10,20,10)};
+        preview.Children.Add(image);
+        wiring.TextAlignment=TextAlignment.Center;wiring.TextWrapping=TextWrapping.Wrap;wiring.Margin=new Thickness(0,6,0,0);preview.Children.Add(wiring);
+        top.Children.Add(Card(preview));
+        panel.Children.Add(top);
+        Grid.SetRow(tabs,2);panel.Children.Add(tabs);
+        // Keep one set of controls shared by all pages; switching tabs never changes a scene.
+        var home=new StackPanel();
+        var messagePanel=new StackPanel();Field(messagePanel,"Message",message,false);
+        message.HorizontalContentAlignment=HorizontalAlignment.Center;message.FontSize=18;message.MinHeight=42;
+        home.Children.Add(Card(messagePanel,20));
+        var basics=Columns(2);basics.Margin=new Thickness(0,20,0,0);
         var textPanel=new StackPanel();textPanel.Children.Add(Heading("TextSection"));
-        message.HorizontalContentAlignment=HorizontalAlignment.Center;Field(textPanel,"Message",message);
         RefreshFonts();Field(textPanel,"Font",fonts);Field(textPanel,"Motion",motion);
-        Field(textPanel,"Speed",SliderField(speed,textSpeedValue));Field(textPanel,"Alignment",alignment);
+        Field(textPanel,"Alignment",alignment,false);
+        var simple=new StackPanel();simple.Children.Add(Heading("SimpleColorSection"));
+        Field(simple,"Primary",ColorField(primary));Field(simple,"Speed",SliderField(speed,textSpeedValue));
+        Field(simple,"Brightness",SliderField(brightness,masterValue),false);
+        Put(basics,Card(textPanel,20),0);Put(basics,Card(simple,20),1);home.Children.Add(basics);
+        AddTab("TabHome",home);
+        var animation=new StackPanel();
+        var columns=Columns(2);
         var foreground=new StackPanel();foreground.Children.Add(Heading("ForegroundSection"));
-        Field(foreground,"Effect",effects);Field(foreground,"Primary",ColorField(primary));Field(foreground,"Secondary",ColorField(secondary));
+        Field(foreground,"Effect",effects);Field(foreground,"Secondary",ColorField(secondary));
         Field(foreground,"Spacing",SliderField(spacing,spacingValue));Field(foreground,"Size",SliderField(size,fontSizeValue));
         var styles=Columns(2);Put(styles,bold,0);Put(styles,italic,1);foreground.Children.Add(styles);
         var bgPanel=new StackPanel();bgPanel.Children.Add(Heading("BackgroundSection"));
         Field(bgPanel,"Background",backgrounds);Field(bgPanel,"BgPrimary",ColorField(background));Field(bgPanel,"BgSecondary",ColorField(background2));
         Field(bgPanel,"BgSpeed",SliderField(backgroundSpeed,speedValue));Field(bgPanel,"PatternScale",SliderField(patternScale,scaleValue));
-        Put(columns,Card(textPanel,20),0);Put(columns,Card(foreground,20),1);Put(columns,Card(bgPanel,20),2);panel.Children.Add(columns);
-        var levels=Columns(2);levels.Margin=new Thickness(0,20,0,0);
-        var master=new StackPanel();Field(master,"Brightness",SliderField(brightness,masterValue),false);
-        var bgLevel=new StackPanel();Field(bgLevel,"BgBrightness",SliderField(backgroundLevel,bgLevelValue),false);
-        Put(levels,Card(master,20),0);Put(levels,Card(bgLevel,20),1);panel.Children.Add(levels);
-        var controls=Columns(3);controls.Margin=new Thickness(0,20,0,20);Put(controls,modes,0);Put(controls,start,1);Put(controls,stopText,2);
-        start.Background=ControlTheme.Brush("#176C56");stopText.Background=ControlTheme.Brush("#39516A");panel.Children.Add(controls);
-        BuildPlaylist(panel);
-        editorGroups.AddRange(new UIElement[]{device,columns,levels,controls});
-        status.TextAlignment=fps.TextAlignment=TextAlignment.Center;status.TextWrapping=TextWrapping.Wrap;panel.Children.Add(status);panel.Children.Add(fps);
+        Field(bgPanel,"BgBrightness",SliderField(backgroundLevel,bgLevelValue),false);
+        Put(columns,Card(foreground,20),0);Put(columns,Card(bgPanel,20),1);animation.Children.Add(columns);
+        var animationActions=Columns(2);animationActions.Margin=new Thickness(0,20,0,0);
+        Put(animationActions,ActionButton("BackgroundOnly",()=>modes.SelectedIndex=9,true),0);
+        Put(animationActions,ActionButton("ResetEffects",ResetEffects,true),1);animation.Children.Add(animationActions);
+        AddTab("TabAnimations",animation);
+        var listPage=new StackPanel();BuildPlaylist(listPage);AddTab("TabPlaylists",listPage);
+        var filePage=new StackPanel();BuildFilePage(filePage);AddTab("TabProjects",filePage);
+        var devicePage=new StackPanel();
+        var device=Columns(3);
+        var d1=new StackPanel();Field(d1,"MatrixProfile",profiles);Field(d1,"WiringMode",wiringModes);d1.Children.Add(rotateMiddle);
+        var d2=new StackPanel();Field(d2,"ComPort",ports);var commands=Columns(2);Put(commands,refresh,0);Put(commands,connect,1);d2.Children.Add(commands);
+        var d3=new StackPanel();Field(d3,"Order",orders);Field(d3,"Language",languages,false);
+        Put(device,Card(d1,20),0);Put(device,Card(d2,20),1);Put(device,Card(d3,20),2);devicePage.Children.Add(device);
+        refresh.Click+=(_,_)=>RefreshPorts();connect.Click+=(_,_)=>Toggle();
+        foreach(var s in new[]{"GRB","RGB","RBG","GBR","BRG","BGR"})orders.Items.Add(s);
+        orders.SelectedIndex=0;
+        var tests=new StackPanel();tests.Children.Add(Heading("HardwareTests"));Field(tests,"Test",modes,false);
+        var testCard=Card(tests,20);testCard.Margin=new Thickness(0,20,0,0);devicePage.Children.Add(testCard);
+        AddTab("TabDevice",devicePage);tabs.SelectedIndex=0;
+        var footer=new StackPanel();
+        var controls=Columns(2);Put(controls,start,0);Put(controls,stopText,1);
+        start.Background=ControlTheme.Brush("#176C56");stopText.Background=ControlTheme.Brush("#39516A");footer.Children.Add(controls);
+        status.TextAlignment=fps.TextAlignment=TextAlignment.Center;status.TextWrapping=TextWrapping.Wrap;
+        var feedback=new Grid{Margin=new Thickness(0,6,0,0)};
+        feedback.ColumnDefinitions.Add(new ColumnDefinition());feedback.ColumnDefinitions.Add(new ColumnDefinition());
+        feedback.ColumnDefinitions.Add(new ColumnDefinition());
+        feedback.Children.Add(status);Grid.SetColumn(fps,1);feedback.Children.Add(fps);
+        globalPlayback.TextAlignment=TextAlignment.Center;globalPlayback.TextWrapping=TextWrapping.Wrap;Grid.SetColumn(globalPlayback,2);feedback.Children.Add(globalPlayback);
+        footer.Children.Add(feedback);Grid.SetRow(footer,4);panel.Children.Add(footer);
+        editorGroups.AddRange(new UIElement[]{home,animation,devicePage,start});
+        // Compact preview on short displays; tab headers and stop stay visible.
+        SizeChanged+=(_,_)=>image.Height=Math.Clamp(ActualHeight-560,42,128);
         foreach(var field in new[]{primary,secondary,background,background2})field.ToolTip="#RRGGBB";
         start.Click+=(_,_)=>{sceneBackgroundOnly=false;textRunning=true;startTime=clock.Elapsed.TotalSeconds;modes.SelectedIndex=8;};
-        stopText.Click+=(_,_)=>{textRunning=false;modes.SelectedIndex=0;};
+        stopText.Click+=(_,_)=>{if(player.Active)StopPlaylist();else{textRunning=false;modes.SelectedIndex=0;}};
         modes.SelectionChanged+=(_,_)=>{if(loadingLanguage||applyingScene)return;if(modes.SelectedIndex==8)sceneBackgroundOnly=false;else if(modes.SelectedIndex==9)sceneBackgroundOnly=true;if(modes.SelectedIndex==8&&!textRunning){textRunning=true;startTime=clock.Elapsed.TotalSeconds;}else if(modes.SelectedIndex>=0&&modes.SelectedIndex!=8)textRunning=false;};
         profiles.SelectionChanged+=(_,_)=>ChangeProfile();wiringModes.SelectionChanged+=(_,_)=>ChangeProfile();rotateMiddle.Checked+=(_,_)=>ChangeProfile();rotateMiddle.Unchecked+=(_,_)=>ChangeProfile();
         AddLanguage("en","English");AddLanguage("de","Deutsch");AddLanguage("sl","Slovenščina");
@@ -122,7 +156,7 @@ sealed partial class MainWindow : Window
             }
         languages.SelectionChanged+=(_,_)=>{if(languages.SelectedIndex>=0)LoadLanguage(languageCodes[languages.SelectedIndex]);};
         languages.SelectedIndex=0;
-        if(!selfTest){RestoreWindowSettings();RefreshPorts();timer.Tick+=(_,_)=>RenderFrame();timer.Start();}
+        if(!selfTest){InitializeStorage();RestoreWindowSettings();RefreshPorts();timer.Tick+=(_,_)=>RenderFrame();timer.Start();}
         Closing+=async (_,e)=>{
             if(allowingClose)return;
             e.Cancel=true;if(closing)return;closing=true;timer.Stop();if(!selfTest)SaveWindowSettings();
@@ -188,6 +222,7 @@ sealed partial class MainWindow : Window
     internal static void SelfTest()
     {
         var window=new MainWindow(true);
+        if(window.tabs.Items.Count!=5||window.tabs.SelectedIndex!=0)throw new Exception("Tab navigation");
         foreach(var language in new[]{0,1,2})
         {
             window.languages.SelectedIndex=language;
@@ -198,6 +233,8 @@ sealed partial class MainWindow : Window
                 window.profiles.SelectedIndex=profileIndex;window.start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 window.RenderFrame();window.Measure(new Size(1440,1050));window.Arrange(new Rect(0,0,1440,1050));
                 if(window.bitmap.PixelWidth!=window.profile.Width)throw new Exception("Preview dimensions");
+                for(int tab=0;tab<5;tab++){window.tabs.SelectedIndex=tab;window.UpdateLayout();window.RenderFrame();if(!window.textRunning)throw new Exception("Tab changed playback");}
+                window.tabs.SelectedIndex=0;
             }
         }
         window.primary.Text="#12AB34";
@@ -227,7 +264,8 @@ sealed partial class MainWindow : Window
         window.PlayPlaylist();window.RenderFrame();
         window.AdvancePlaylist(window.clock.Elapsed.TotalSeconds+3);
         if(window.player.TransitionDuration!=2||window.transitionFrom==null)throw new Exception("Transition armed");
-        window.StopPlaylist();
+        window.tabs.SelectedIndex=0;window.stopText.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if(window.player.Active||window.modes.SelectedIndex!=0)throw new Exception("Global stop");
         Console.WriteLine("OK_MATRIX_STUDIO_WPF_SMOKE");
     }
     void ChangeProfile()
@@ -300,7 +338,8 @@ sealed partial class MainWindow : Window
         rotateMiddle.Content=T("RotateMiddle");
         foreach(var button in swatches.Values)button.ToolTip=T("PickColor");
         foreach(var pair in labels)pair.Value.Text=T(pair.Key);
-        bold.Content=T("Bold");italic.Content=T("Italic");start.Content=T("StartText");stopText.Content=T("StopText");
+        bold.Content=T("Bold");italic.Content=T("Italic");start.Content=T("StartText");stopText.Content=T("StopOutput");
+        foreach(var tab in tabKeys)tab.Key.Header=T(tab.Value);
         title.Text="Teensy Matrix Studio";
         refresh.Content=T("Refresh");connect.Content=T(session==null?"Connect":"Disconnect");
         modes.ToolTip=T("Test");

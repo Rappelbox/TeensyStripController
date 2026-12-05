@@ -1,4 +1,5 @@
 using System.IO;
+using MatrixStudio.Core;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Interop;
@@ -7,15 +8,19 @@ namespace MatrixStudio;
 sealed partial class MainWindow
 {
     sealed record WindowSettings(double Left,double Top,double Width,double Height,bool Maximized,string Language,string Port);
-    static string SettingsPath=>Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"TeensyMatrixStudio","window.json");
     string? savedPort;
     [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr hwnd,uint flags);
     void RestoreWindowSettings()
     {
         try
         {
-            if(!File.Exists(SettingsPath))return;
-            var s=JsonSerializer.Deserialize<WindowSettings>(File.ReadAllText(SettingsPath));
+            string path=GetStorage().WindowFile;
+            if(!File.Exists(path)){
+                string local=Path.Combine(LocalRoot,"data","settings","window.json");
+                path=File.Exists(local)?local:LegacyWindowFile;
+            }
+            if(!File.Exists(path))return;
+            var s=JsonSerializer.Deserialize<WindowSettings>(File.ReadAllText(path));
             if(s==null)return;
             int language=languageCodes.IndexOf(s.Language);if(language>=0)languages.SelectedIndex=language;
             savedPort=s.Port;
@@ -43,8 +48,7 @@ sealed partial class MainWindow
             if(r.IsEmpty||!double.IsFinite(r.Left)||!double.IsFinite(r.Top)||!double.IsFinite(r.Width)||!double.IsFinite(r.Height))return;
             var s=new WindowSettings(r.Left,r.Top,r.Width,r.Height,WindowState==WindowState.Maximized,
                 languages.SelectedIndex>=0?languageCodes[languages.SelectedIndex]:"en",ports.SelectedItem as string??"");
-            Directory.CreateDirectory(Path.GetDirectoryName(SettingsPath)!);
-            string temp=SettingsPath+".tmp";File.WriteAllText(temp,JsonSerializer.Serialize(s));File.Move(temp,SettingsPath,true);
+            StorageFolders.WriteAtomic(GetStorage().WindowFile,JsonSerializer.Serialize(s));
         }catch(Exception e) when(e is IOException or UnauthorizedAccessException or JsonException){}
     }
 }

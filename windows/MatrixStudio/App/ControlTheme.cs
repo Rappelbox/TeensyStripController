@@ -65,6 +65,28 @@ static class ControlTheme
     </ControlTemplate></Setter.Value></Setter>
   </Style>
   <Style TargetType="CheckBox"><Setter Property="Foreground" Value="#EDF4FB"/><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="VerticalContentAlignment" Value="Center"/></Style>
+  <Style TargetType="TabControl">
+    <Setter Property="Background" Value="#111C29"/><Setter Property="BorderThickness" Value="0"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabControl">
+      <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="20"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <UniformGrid Rows="1" IsItemsHost="True"/>
+        <ContentPresenter Grid.Row="2" x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"/>
+      </Grid>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
+  <Style TargetType="TabItem">
+    <Setter Property="Foreground" Value="#EDF4FB"/><Setter Property="Margin" Value="10,0"/><Setter Property="Padding" Value="8,8"/>
+    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="TabItem">
+      <Border x:Name="header" Background="#1C2B3B" BorderBrush="#35485D" BorderThickness="1" CornerRadius="5" Padding="{TemplateBinding Padding}" MinHeight="38">
+        <ContentPresenter ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
+      </Border>
+      <ControlTemplate.Triggers>
+        <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="header" Property="BorderBrush" Value="#94C9F0"/></Trigger>
+        <Trigger Property="IsSelected" Value="True"><Setter TargetName="header" Property="Background" Value="#244762"/><Setter TargetName="header" Property="BorderBrush" Value="#94C9F0"/></Trigger>
+        <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="header" Property="BorderBrush" Value="White"/></Trigger>
+      </ControlTemplate.Triggers>
+    </ControlTemplate></Setter.Value></Setter>
+  </Style>
   <Style TargetType="Slider"><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="MinHeight" Value="34"/></Style>
 </ResourceDictionary>
 """);
