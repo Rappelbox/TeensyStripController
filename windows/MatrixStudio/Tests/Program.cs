@@ -90,7 +90,7 @@ foreach(var cfg in new[]{new Configuration{Kind="preset",Current=scene},new Conf
     var decoded=ConfigurationCodec.Decode(ConfigurationCodec.Encode(cfg));
     Check(decoded.Kind==cfg.Kind&&decoded.Current==cfg.Current&&decoded.Entries.SequenceEqual(cfg.Entries)&&decoded.Device==cfg.Device,"configuration round trip "+cfg.Kind);
 }
-foreach(var bad in new[]{"{}", "{\"version\":2,\"kind\":\"playlist\"}","{\"version\":1,\"kind\":\"preset\"}"})
+foreach(var bad in new[]{"{}", "{\"version\":3,\"kind\":\"playlist\"}","{\"version\":1,\"kind\":\"preset\"}"})
 {try{ConfigurationCodec.Decode(bad);throw new Exception("Invalid config accepted");}catch(InvalidDataException){Console.WriteLine("OK invalid config rejected");}}
 try{ConfigurationCodec.ValidateScene(scene with{Seconds=0});throw new Exception("Invalid duration accepted");}catch(InvalidDataException){Console.WriteLine("OK invalid duration rejected");}
 var player=new PlaylistPlayer(new Random(5));
@@ -101,6 +101,31 @@ player.TogglePause(10);Check(player.Tick(11)&&player.Index==1,"playlist resume a
 Check(player.Tick(14)&&!player.Active,"playlist once ends");
 player.Start([scene,scene2],RepeatMode.Loop,0);player.Next(1);player.Next(2);Check(player.Index==0,"playlist loop");
 player.Start([scene,scene2],RepeatMode.Shuffle,0);int first=player.Index;player.Next(1);Check(player.Index!=first,"shuffle no repeat within pass");
+var cycleScene=scene with{DurationMode=DurationMode.Cycles,Cycles=3,Motion=Motion.Left,TextSpeed=10};
+var cm=FontCatalog.Build(cycleScene.Font,cycleScene.Text,cycleScene.Spacing);
+Check(SceneTiming.Duration(cycleScene,MatrixProfile.Small,cm)==3*(56+cm.Width+1)/10d,"horizontal cycle count");
+Check(SceneTiming.Duration(cycleScene with{Motion=Motion.Up},large,cm)==3*(16+cm.Height+1)/10d,"vertical cycle count");
+var bgCycle=cycleScene with{BackgroundOnly=true,Background=BackgroundEffect.Plasma,BackgroundSpeed=.5};
+Check(SceneTiming.Duration(bgCycle,large)==60,"plasma full period");
+Check(SceneTiming.Source(bgCycle with{BackgroundSpeed=0})==CycleSource.None,"static background not cyclic");
+Check(SceneTiming.BackgroundPhase(bgCycle with{Background=BackgroundEffect.Fire},2.5)==.25,"random effect deterministic phase loop");
+Check(SceneTiming.Period(cycleScene with{Motion=Motion.Static,Foreground=ColorEffect.Rainbow},large)==1/.15,"foreground rainbow period");
+Check(SceneTransition.Blend([red],[blue],TransitionMode.Crossfade,.5)[0]==new Rgb(128,0,128),"crossfade midpoint");
+Check(SceneTransition.Blend([red],[blue],TransitionMode.FadeBlack,.5)[0]==black,"black fade midpoint");
+Check(SceneTransition.Blend([red],[blue],TransitionMode.FadeBlack,0)[0]==red&&SceneTransition.Blend([red],[blue],TransitionMode.FadeBlack,1)[0]==blue,"fade endpoints");
+Check(SceneTransition.Scale([red],15)[0]==new Rgb(38,0,0),"master brightness before blending");
+var nextScene=scene2 with{Transition=TransitionMode.Crossfade,TransitionSeconds=2};
+player.Start([scene,nextScene],RepeatMode.Once,0);
+Check(player.Tick(2)&&player.Index==1&&player.IsTransitioning(2)&&player.Elapsed(3)==0,"transition separate from scene");
+player.TogglePause(3);Check(player.TransitionProgress(20)==.5&&!player.Tick(20),"pause during transition");
+player.TogglePause(20);Check(!player.Tick(21)&&!player.IsTransitioning(21)&&player.Elapsed(21)==0,"resume transition");
+Check(!player.Tick(23.9)&&player.Tick(24)&&!player.Active,"full content duration after transition");
+player.Start([cycleScene,nextScene],RepeatMode.Loop,0,s=>s==cycleScene?SceneTiming.Duration(s,MatrixProfile.Small,cm):s.Seconds);
+Check(!player.Tick(player.ContentDuration-.01)&&player.Tick(player.ContentDuration),"cycle player boundary");
+var newConfig=new Configuration{Kind="preset",Current=cycleScene with{Transition=TransitionMode.FadeBlack,TransitionSeconds=2}};
+Check(ConfigurationCodec.Decode(ConfigurationCodec.Encode(newConfig)).Current==newConfig.Current,"new configuration roundtrip");
+var oldConfig=ConfigurationCodec.Decode("{\"version\":1,\"kind\":\"preset\",\"current\":{\"text\":\"OLD\",\"seconds\":12}}");
+Check(oldConfig.Version==2&&oldConfig.Current!.Seconds==12&&oldConfig.Current.DurationMode==DurationMode.Time&&oldConfig.Current.Transition==TransitionMode.Direct,"legacy configuration migration");
 Console.WriteLine("OK_MATRIX_STUDIO_CORE_TESTS");
 sealed class Fake(byte[] responses):ITransport
 {

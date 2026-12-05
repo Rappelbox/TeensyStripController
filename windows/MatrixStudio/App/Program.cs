@@ -57,7 +57,7 @@ sealed partial class MainWindow : Window
     bool ready, closing, allowingClose;
     public MainWindow(bool selfTest=false)
     {
-        Title="Teensy Matrix Studio 0.3.0"; Width=1440;Height=1050;MinWidth=980;MinHeight=620;
+        Title="Teensy Matrix Studio 0.3.1"; Width=1440;Height=1050;MinWidth=980;MinHeight=620;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         ControlTheme.Apply(this);
         var panel=new StackPanel{Margin=new Thickness(20),MaxWidth=1580};
@@ -220,6 +220,14 @@ sealed partial class MainWindow : Window
         window.StopPlaylist();
         window.ApplyScene(scene with{BackgroundOnly=true},false);
         if(window.modes.SelectedIndex!=0||!window.CaptureScene().BackgroundOnly)throw new Exception("Stopped import retains background-only mode");
+        window.ApplyScene(scene with{DurationMode=DurationMode.Cycles,Cycles=3,Transition=TransitionMode.Crossfade,TransitionSeconds=2},false);
+        var captured=window.CaptureScene();
+        if(captured.Cycles!=3||captured.DurationMode!=DurationMode.Cycles||captured.Transition!=TransitionMode.Crossfade||captured.TransitionSeconds!=2)throw new Exception("Cycle/transition editor");
+        window.entries.Clear();window.entries.Add(scene);window.entries.Add(scene with{Transition=TransitionMode.Crossfade,TransitionSeconds=2,BackgroundOnly=true,DurationMode=DurationMode.Time});
+        window.PlayPlaylist();window.RenderFrame();
+        window.AdvancePlaylist(window.clock.Elapsed.TotalSeconds+3);
+        if(window.player.TransitionDuration!=2||window.transitionFrom==null)throw new Exception("Transition armed");
+        window.StopPlaylist();
         Console.WriteLine("OK_MATRIX_STUDIO_WPF_SMOKE");
     }
     void ChangeProfile()
@@ -230,6 +238,7 @@ sealed partial class MainWindow : Window
         rotateMiddle.IsEnabled=profile.Ports==3;
         size.Maximum=profile.Height;mask=null;
         RefreshFonts();
+        lastOutput=transitionFrom=null;
         bitmap=new WriteableBitmap(profile.Width,profile.Height,96,96,PixelFormats.Bgr32,null);image.Source=bitmap;
         UpdateWiring();
     }
@@ -324,7 +333,7 @@ sealed partial class MainWindow : Window
         AdvancePlaylist(now);
         bool windowsFont=!FontCatalog.IsPixel(fonts.SelectedItem as string??"Pixel 5x7");
         size.IsEnabled=bold.IsEnabled=italic.IsEnabled=windowsFont;
-        if(player.Active)backgroundPhase=player.Elapsed(now)*backgroundSpeed.Value;else backgroundPhase+=Math.Clamp(now-previousFrameTime,0,.2)*backgroundSpeed.Value;previousFrameTime=now;
+        if(player.Active)backgroundPhase=SceneTiming.BackgroundPhase(player.Current!,player.Elapsed(now));else backgroundPhase+=Math.Clamp(now-previousFrameTime,0,.2)*backgroundSpeed.Value;previousFrameTime=now;
         UpdateMetrics();textSpeedValue.Text=$"{speed.Value:F0}";fontSizeValue.Text=$"{size.Value:F0} px";spacingValue.Text=$"{spacing.Value:F0} px";
         bgLevelValue.Text=$"{backgroundLevel.Value:F0}%";masterValue.Text=$"{brightness.Value:F0}%";speedValue.Text=$"{backgroundSpeed.Value:F1}";scaleValue.Text=$"{patternScale.Value:F0}";
         int output=modes.SelectedIndex;
@@ -336,11 +345,15 @@ sealed partial class MainWindow : Window
             pixels=output==8&&textRunning?RenderText(now,bg):bg;
         }
         else pixels=profile.TestFrame(Math.Max(0,output),now);
-        int level=(int)brightness.Value;
+        pixels=SceneTransition.Scale(pixels,(int)brightness.Value);
+        if(player.IsTransitioning(now)&&transitionFrom is {} previous&&previous.Length==pixels.Length)
+            pixels=SceneTransition.Blend(previous,pixels,player.Current!.Transition,player.TransitionProgress(now));
+        else transitionFrom=null;
+        lastOutput=pixels;
         var bytes=new byte[profile.Count*4];
-        for(int i=0;i<pixels.Length;i++){bytes[4*i]=(byte)(pixels[i].B*level/100);bytes[4*i+1]=(byte)(pixels[i].G*level/100);bytes[4*i+2]=(byte)(pixels[i].R*level/100);}
+        for(int i=0;i<pixels.Length;i++){bytes[4*i]=pixels[i].B;bytes[4*i+1]=pixels[i].G;bytes[4*i+2]=pixels[i].R;}
         bitmap.WritePixels(new Int32Rect(0,0,profile.Width,profile.Height),bytes,profile.Width*4,0);
-        if(ready&&session is {} s)s.Submit(profile.Packet(pixels,level,orders.SelectedItem as string??"GRB"));
+        if(ready&&session is {} s)s.Submit(profile.Packet(pixels,100,orders.SelectedItem as string??"GRB"));
         fps.Text=ready&&session!=null?$"{session.Fps:F1} FPS (ACK)":T("Preview");
     }
 }

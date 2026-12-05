@@ -18,7 +18,9 @@ sealed partial class MainWindow
     readonly Dictionary<Button,string> playlistButtons=new();
     readonly ListBox playlist=new(){MinHeight=125,MaxHeight=240,Background=ControlTheme.Brush("#112031"),Foreground=Brushes.White,AllowDrop=true};
     readonly TextBox sceneName=new(){MaxLength=128},duration=new(){Text="10"};
-    readonly ComboBox repeatMode=new(),fileKind=new();
+    readonly ComboBox repeatMode=new(),fileKind=new(),durationMode=new(),transitionMode=new();
+    readonly TextBox cycles=new(){Text="1"},transitionSeconds=new(){Text="1"};
+    Rgb[]? lastOutput,transitionFrom;
     readonly TextBlock playlistStatus=new(){TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap};
     string[]? systemFonts;
     Point dragStart;
@@ -49,9 +51,17 @@ sealed partial class MainWindow
         var b=new StackPanel();Field(b,"Duration",duration,false);Put(fields,b,1);
         var c=new StackPanel();Field(c,"RepeatMode",repeatMode,false);Put(fields,c,2);
         fields.Margin=new Thickness(0,0,0,20);p.Children.Add(fields);
-        playlistEditors.AddRange(new UIElement[]{sceneName,duration,repeatMode,playlist,fileKind});
+        var timing=Columns(3);
+        var tm=new StackPanel();Field(tm,"DurationMode",durationMode,false);Put(timing,tm,0);
+        var cy=new StackPanel();Field(cy,"Cycles",cycles,false);Put(timing,cy,1);
+        var tr=new StackPanel();Field(tr,"Transition",transitionMode,false);Put(timing,tr,2);
+        timing.Margin=new Thickness(0,0,0,20);p.Children.Add(timing);
+        var trans=new StackPanel();Field(trans,"TransitionSeconds",transitionSeconds);p.Children.Add(trans);
+        durationMode.SelectionChanged+=(_,_)=>UpdateTimingFields();
+        transitionMode.SelectionChanged+=(_,_)=>UpdateTimingFields();
+        playlistEditors.AddRange(new UIElement[]{sceneName,duration,repeatMode,playlist,fileKind,durationMode,cycles,transitionMode,transitionSeconds});
         playlist.Margin=new Thickness(0,0,0,20);p.Children.Add(playlist);
-        playlist.SelectionChanged+=(_,_)=>{if(playlist.SelectedIndex>=0&&playlist.SelectedIndex<entries.Count&&!player.Active){var s=entries[playlist.SelectedIndex];sceneName.Text=s.Name;duration.Text=s.Seconds.ToString(CultureInfo.InvariantCulture);}};
+        playlist.SelectionChanged+=(_,_)=>{if(playlist.SelectedIndex>=0&&playlist.SelectedIndex<entries.Count&&!player.Active){var s=entries[playlist.SelectedIndex];sceneName.Text=s.Name;SetTiming(s);}};
         playlist.PreviewMouseLeftButtonDown+=(_,e)=>dragStart=e.GetPosition(playlist);
         playlist.PreviewMouseMove+=(_,e)=>{
             if(player.Active||e.LeftButton!=MouseButtonState.Pressed||playlist.SelectedIndex<0)return;
@@ -78,6 +88,7 @@ sealed partial class MainWindow
     }
     void TranslatePlaylist()
     {
+        Populate(durationMode,["ByTime","ByCycles"]);Populate(transitionMode,["Direct","Crossfade","FadeBlack"]);UpdateTimingFields();
         Populate(repeatMode,["Once","Loop","Shuffle"],1);Populate(fileKind,["PresetFile","PlaylistFile","ProjectFile"]);
         foreach(var b in playlistButtons)b.Key.Content=T(b.Value);
         RefreshList(playlist.SelectedIndex);
@@ -86,19 +97,27 @@ sealed partial class MainWindow
     {
         playlist.Items.Clear();for(int i=0;i<entries.Count;i++)
         {
-            var s=entries[i];playlist.Items.Add($"{i+1:00}  |  {s.Name}  |  {(s.BackgroundOnly?T("BackgroundOnly"):s.Text)}  |  {s.Seconds:0.##} s");
+            var s=entries[i];playlist.Items.Add($"{i+1:00}  |  {s.Name}  |  {(s.BackgroundOnly?T("BackgroundOnly"):s.Text)}  |  {(s.DurationMode==DurationMode.Time?$"{s.Seconds:0.##} s":$"{s.Cycles} ×")}  |  {T(s.Transition.ToString())}");
         }
         if(selected>=0&&selected<entries.Count)playlist.SelectedIndex=selected;
     }
+    void UpdateTimingFields(){duration.IsEnabled=!player.Active&&durationMode.SelectedIndex!=1;cycles.IsEnabled=!player.Active&&durationMode.SelectedIndex==1;transitionSeconds.IsEnabled=!player.Active&&transitionMode.SelectedIndex>0;}
+    void SetTiming(Scene s){duration.Text=s.Seconds.ToString(CultureInfo.InvariantCulture);cycles.Text=s.Cycles.ToString(CultureInfo.InvariantCulture);durationMode.SelectedIndex=(int)s.DurationMode;transitionMode.SelectedIndex=(int)s.Transition;transitionSeconds.Text=s.TransitionSeconds.ToString(CultureInfo.InvariantCulture);UpdateTimingFields();}
     Scene CaptureScene()
     {
-        if(!double.TryParse(duration.Text.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out double seconds))throw new InvalidDataException(T("InvalidDuration"));
+        var mode=(DurationMode)Math.Max(0,durationMode.SelectedIndex);
+        var transition=(TransitionMode)Math.Max(0,transitionMode.SelectedIndex);
+        double seconds=10,fade=1;int count=1;
+        if(mode==DurationMode.Time&&!double.TryParse(duration.Text.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out seconds))throw new InvalidDataException(T("InvalidDuration"));
+        if(mode==DurationMode.Cycles&&!int.TryParse(cycles.Text,NumberStyles.Integer,CultureInfo.InvariantCulture,out count))throw new InvalidDataException(T("InvalidCycles"));
+        if(transition!=TransitionMode.Direct&&!double.TryParse(transitionSeconds.Text.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out fade))throw new InvalidDataException(T("InvalidTransition"));
         var s=new Scene{Name=string.IsNullOrWhiteSpace(sceneName.Text)?(sceneBackgroundOnly?T("BackgroundOnly"):message.Text[..Math.Min(message.Text.Length,128)]):sceneName.Text,
             Text=message.Text,Font=fonts.SelectedItem as string??"Pixel 5x7",FontSize=(int)size.Value,Spacing=(int)spacing.Value,Bold=bold.IsChecked==true,Italic=italic.IsChecked==true,
             Motion=(Motion)Math.Max(0,motion.SelectedIndex),Alignment=(Alignment)Math.Max(0,alignment.SelectedIndex),TextSpeed=speed.Value,
             Foreground=(ColorEffect)Math.Max(0,effects.SelectedIndex),Primary=primary.Text,Secondary=secondary.Text,BackgroundOnly=sceneBackgroundOnly,
             Background=(BackgroundEffect)Math.Max(0,backgrounds.SelectedIndex),BackgroundA=background.Text,BackgroundB=background2.Text,BackgroundBrightness=(int)backgroundLevel.Value,
-            BackgroundSpeed=backgroundSpeed.Value,PatternSize=(int)patternScale.Value,MasterBrightness=(int)brightness.Value,Seconds=seconds};
+            BackgroundSpeed=backgroundSpeed.Value,PatternSize=(int)patternScale.Value,MasterBrightness=(int)brightness.Value,Seconds=seconds,DurationMode=mode,Cycles=count,Transition=transition,TransitionSeconds=fade};
+        if(s.DurationMode==DurationMode.Cycles&&SceneTiming.Source(s)==CycleSource.None)throw new InvalidDataException(T("NoCycle"));
         ConfigurationCodec.ValidateScene(s);return s;
     }
     Scene FitScene(Scene s)
@@ -111,7 +130,7 @@ sealed partial class MainWindow
     {
         var s=FitScene(raw);applyingScene=true;
         try{
-            sceneName.Text=s.Name;duration.Text=s.Seconds.ToString(CultureInfo.InvariantCulture);message.Text=s.Text;
+            sceneName.Text=s.Name;SetTiming(s);message.Text=s.Text;
             fonts.SelectedItem=s.Font;size.Value=s.FontSize;spacing.Value=s.Spacing;bold.IsChecked=s.Bold;italic.IsChecked=s.Italic;
             motion.SelectedIndex=(int)s.Motion;alignment.SelectedIndex=(int)s.Alignment;speed.Value=s.TextSpeed;effects.SelectedIndex=(int)s.Foreground;
             primary.Text=s.Primary;secondary.Text=s.Secondary;background.Text=s.BackgroundA;background2.Text=s.BackgroundB;
@@ -131,26 +150,39 @@ sealed partial class MainWindow
     {
         foreach(var control in editorGroups)control.IsEnabled=!locked;
         foreach(var control in playlistEditors)control.IsEnabled=!locked;
+        if(!locked)UpdateTimingFields();
     }
     void PlayPlaylist()
     {
         if(player.Active||entries.Count==0)return;
-        player.Start(entries,(RepeatMode)Math.Max(0,repeatMode.SelectedIndex),clock.Elapsed.TotalSeconds);
+        player.Start(entries,(RepeatMode)Math.Max(0,repeatMode.SelectedIndex),clock.Elapsed.TotalSeconds,ResolveDuration);
         SetPlaylistLock(true);ApplyPlayingScene();
+    }
+    double ResolveDuration(Scene raw)
+    {
+        var s=FitScene(raw);if(s.DurationMode==DurationMode.Time)return s.Seconds;
+        TextMask? textMask=null;
+        if(SceneTiming.Source(s)==CycleSource.TextMotion)textMask=FontCatalog.IsPixel(s.Font)?FontCatalog.Build(s.Font,s.Text,s.Spacing):WindowsFont.Build(s.Text,s.Font,s.FontSize,s.Spacing,s.Bold,s.Italic);
+        return SceneTiming.Duration(s,profile,textMask);
     }
     void ApplyPlayingScene()
     {
         if(!player.Active){StopPlaylist();return;}
+        transitionFrom=player.TransitionDuration>0?lastOutput:null;
         ApplyScene(player.Current!,true);playlist.SelectedIndex=player.Index;
     }
     void StopPlaylist()
     {
-        player.Stop();SetPlaylistLock(false);textRunning=false;modes.SelectedIndex=0;
+        player.Stop();transitionFrom=null;SetPlaylistLock(false);textRunning=false;modes.SelectedIndex=0;
     }
     void AdvancePlaylist(double now)
     {
         if(player.Tick(now))ApplyPlayingScene();
-        playlistStatus.Text=player.Active?$"{T(player.Paused?"Paused":"Playing")} | {player.Index+1}/{entries.Count} | {player.Elapsed(now):0.0}/{player.Current!.Seconds:0.##} s":$"{entries.Count} / {ConfigurationCodec.MaxEntries} | {entries.Sum(s=>s.Seconds):0.##} s";
+        if(!player.Active){playlistStatus.Text=$"{entries.Count} / {ConfigurationCodec.MaxEntries} | "+(entries.Any(s=>s.DurationMode==DurationMode.Cycles)?T("MixedDuration"):$"{entries.Sum(s=>s.Seconds):0.##} s");return;}
+        var current=player.Current!;
+        string progress=player.IsTransitioning(now)?$"{T("Transition")} {player.TransitionProgress(now):P0}":
+            current.DurationMode==DurationMode.Cycles?$"{Math.Min(current.Cycles,(int)Math.Floor(player.Elapsed(now)/player.ContentDuration*current.Cycles))}/{current.Cycles} × | {T("Cycle"+SceneTiming.Source(current))}":$"{player.Elapsed(now):0.0}/{player.ContentDuration:0.##} s";
+        playlistStatus.Text=$"{T(player.Paused?"Paused":"Playing")} | {player.Index+1}/{entries.Count} | {progress}";
     }
     void ExportConfiguration()
     {
