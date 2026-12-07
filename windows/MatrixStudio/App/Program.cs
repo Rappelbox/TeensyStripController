@@ -19,7 +19,7 @@ static class Program
         if(args.Contains("--self-test"))
         {
             try { MainWindow.SelfTest(); return 0; }
-            catch(Exception e){Console.Error.WriteLine(e);return 1;}
+            catch(Exception e){Console.Error.WriteLine(e);var log=Environment.GetEnvironmentVariable("MATRIX_STUDIO_TEST_LOG");if(!string.IsNullOrEmpty(log))File.WriteAllText(log,e.ToString());return 1;}
         }
         return app.Run(new MainWindow());
     }
@@ -264,11 +264,13 @@ sealed partial class MainWindow : Window
         window.tabs.SelectedIndex=0;window.stopText.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         if(window.player.Active||window.modes.SelectedIndex!=0)throw new Exception("Global stop");
         window.entries.Clear();for(int i=0;i<25;i++)window.entries.Add(scene with{Name="Scene "+i});
-        window.RefreshList();window.tabs.SelectedIndex=1;window.Measure(new Size(1440,1050));window.Arrange(new Rect(0,0,1440,1050));window.UpdateLayout();
+        window.RefreshList();window.tabs.SelectedIndex=1;window.Show();window.UpdateLayout();
+        window.Dispatcher.Invoke(DispatcherPriority.Loaded,new Action(()=>{}));
         window.playlist.ApplyTemplate();window.playlist.UpdateLayout();
         if(window.playlist.Height!=20*PlaylistRowHeight+2||window.playlist.Items.Count!=25||ScrollViewer.GetVerticalScrollBarVisibility(window.playlist)!=ScrollBarVisibility.Auto)throw new Exception("Fixed playlist viewport");
-        window.playlist.ScrollIntoView(window.playlist.Items[24]);window.playlist.UpdateLayout();
+        window.playlist.ScrollIntoView(window.playlist.Items[24]);window.Dispatcher.Invoke(DispatcherPriority.Loaded,new Action(()=>{}));window.playlist.UpdateLayout();
         if(window.playlist.ItemContainerGenerator.ContainerFromIndex(24) is not ListBoxItem row||Math.Abs(row.Height-PlaylistRowHeight)>.01)throw new Exception("Playlist row layout");
+        window.allowingClose=true;window.Close();
         Console.WriteLine("OK_MATRIX_STUDIO_WPF_SMOKE");
     }
     void ChangeProfile()

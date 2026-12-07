@@ -37,8 +37,9 @@ jobs:
       - name: WPF smoke test
         shell: pwsh
         run: |
+          $env:MATRIX_STUDIO_TEST_LOG = Join-Path $env:RUNNER_TEMP 'matrix-smoke-error.txt'
           $p = Start-Process -FilePath (Join-Path $PWD 'publish/MatrixStudio.exe') -ArgumentList '--self-test' -Wait -PassThru
-          if ($p.ExitCode -ne 0) { throw "WPF smoke test failed: $($p.ExitCode)" }
+          if ($p.ExitCode -ne 0) { if (Test-Path $env:MATRIX_STUDIO_TEST_LOG) { Get-Content $env:MATRIX_STUDIO_TEST_LOG }; throw "WPF smoke test failed: $($p.ExitCode)" }
       - uses: actions/upload-artifact@v6
         with:
           name: MatrixStudio-win-x64
