@@ -15,6 +15,8 @@ Windows 10/11 development preview for Teensy 4.0 and existing firmware 1.5. Exte
 4. Validate and back up your existing cabinet.xml before exporting; verify the result with your installed DOF release.
 5. Close DOF or other serial clients before connected tests.
 
+**Artwork limitation:** the four optional cabinet PNGs are not included in this repository or package. Install the matching artwork separately in `Assets/Cabinets` next to the executable to enable image hotspots; use the port selection controls in the meantime.
+
 Read CABINET_DESIGNER.md and RELEASE_0.2.0.md for detailed limitations. This is not a full DOF runtime or INI importer; effect parity and physical hardware/DOF integration are not certified. Firmware and protocol are unchanged. No firmware binary is included.
 
 License: see LICENSE.
