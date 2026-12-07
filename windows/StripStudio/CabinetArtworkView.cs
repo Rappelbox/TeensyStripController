@@ -32,8 +32,9 @@ public sealed class CabinetArtworkView : Control {
    R(635,436,147,54),R(168,227,174,58),R(686,64,137,72),R(209,733,191,48),
    R(651,602,155,40),R(651,642,155,44)} // F3 black
  };
- public int SelectedAssetIndex{get;private set;}=-1;
+ public int SelectedAssetIndex{get;private set;}
  public CabinetArtworkView(){
+  SelectedAssetIndex=-1;
   SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|
            ControlStyles.ResizeRedraw,true);
   BackColor=Color.FromArgb(22,28,38);
