@@ -11,6 +11,8 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write
     defaults:
       run:
         working-directory: windows/MatrixStudio
@@ -20,7 +22,18 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet run --project Tests -c Release
-      - run: dotnet publish App -c Release -r win-x64 --self-contained true -o publish
+      - run: dotnet publish App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:DebugType=embedded -o publish
+      - name: Organize portable package
+        shell: pwsh
+        run: |
+          $root = Join-Path $PWD "publish"
+          foreach ($dir in @("docs","presets","playlists","projects","settings")) { New-Item -ItemType Directory -Force -Path (Join-Path $root $dir) | Out-Null }
+          Copy-Item release-notes-0.3.3.md "$root/docs/README.md"
+          Copy-Item ../../LICENSE "$root/docs/LICENSE"
+          Get-ChildItem $root -File | Where-Object { $_.Name -match "\\.(txt|md|pdb)$" } | Move-Item -Destination "$root/docs"
+          $loose = @(Get-ChildItem $root -File | Where-Object Name -ne "MatrixStudio.exe")
+          if ($loose.Count) { throw "Unexpected root files: $($loose.Name -join ', ')" }
+          foreach ($lang in @("en","de","sl")) { if (!(Test-Path "$root/languages/$lang.ini")) { throw "Missing language $lang" } }
       - name: WPF smoke test
         shell: pwsh
         run: |
@@ -30,3 +43,22 @@ jobs:
         with:
           name: MatrixStudio-win-x64
           path: windows/MatrixStudio/publish/
+      - name: Publish v0.3.3 release
+        if: github.event_name == 'push'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $tag = 'matrix-studio-v0.3.3'
+          if (!(Select-String -Path App/MatrixStudio.csproj -SimpleMatch '<Version>0.3.3</Version>' -Quiet)) { exit 0 }
+          gh release view $tag --repo $env:GH_REPO --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { exit 0 }
+          $asset = 'MatrixStudio-0.3.3-win-x64.zip'
+          Compress-Archive -Path 'publish/*' -DestinationPath $asset -CompressionLevel Optimal
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $asset" | Set-Content "$asset.sha256" -Encoding ascii
+          gh release create $tag $asset "$asset.sha256" --repo $env:GH_REPO --target $env:GITHUB_SHA --title 'Teensy Matrix Studio v0.3.3' --notes-file release-notes-0.3.3.md --prerelease --latest=false
+          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed' }

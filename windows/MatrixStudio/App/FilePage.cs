@@ -13,13 +13,16 @@ sealed partial class MainWindow
     StorageFolders GetStorage()
     {
         if(storage!=null)return storage;
-        var portable=new StorageFolders(Path.Combine(AppContext.BaseDirectory,"data"));
+        var portable=new StorageFolders(AppContext.BaseDirectory);
         try{portable.EnsureWritable();storage=portable;}
         catch(Exception e) when(e is IOException or UnauthorizedAccessException)
         {
-            var local=new StorageFolders(Path.Combine(LocalRoot,"data"));local.EnsureWritable();storage=local;
+            var local=new StorageFolders(LocalRoot);local.EnsureWritable();storage=local;
         }
-        storagePath.Text=storage.Root;return storage;
+        storagePath.Text=storage.Root;
+        try{storage.MigrateLegacy(Path.Combine(storage.Root,"data"));}
+        catch(Exception e) when(e is IOException or UnauthorizedAccessException){status.Text=T("MigrationWarning")+": "+e.Message;}
+        return storage;
     }
     void InitializeStorage()
     {
@@ -32,7 +35,7 @@ sealed partial class MainWindow
         var io=Columns(3);Put(io,fileKind,0);Put(io,ActionButton("Import",ImportConfiguration,true),1);Put(io,ActionButton("Export",ExportConfiguration,true),2);p.Children.Add(io);
         p.Children.Add(new TextBlock{Text=" ",Height=20});
         p.Children.Add(Heading("StorageLocation"));p.Children.Add(storagePath);
-        var folders=new TextBlock{Text="data/\n  presets/\n  playlists/\n  projects/\n  settings/",FontFamily=new System.Windows.Media.FontFamily("Consolas"),TextAlignment=TextAlignment.Center,Margin=new Thickness(0,20,0,20)};
+        var folders=new TextBlock{Text="MatrixStudio/\n  presets/\n  playlists/\n  projects/\n  settings/",FontFamily=new System.Windows.Media.FontFamily("Consolas"),TextAlignment=TextAlignment.Center,Margin=new Thickness(0,20,0,20)};
         p.Children.Add(folders);
         p.Children.Add(ActionButton("OpenDataFolder",()=>Process.Start(new ProcessStartInfo(GetStorage().Root){UseShellExecute=true})));
         page.Children.Add(Card(p,20));

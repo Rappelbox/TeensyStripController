@@ -16,7 +16,8 @@ sealed partial class MainWindow
     readonly List<UIElement> editorGroups=[];
     readonly List<UIElement> playlistEditors=[];
     readonly Dictionary<Button,string> playlistButtons=new();
-    readonly ListBox playlist=new(){MinHeight=125,MaxHeight=240,Background=ControlTheme.Brush("#112031"),Foreground=Brushes.White,AllowDrop=true};
+    const double PlaylistRowHeight=26;
+    readonly ListBox playlist=new(){Height=20*PlaylistRowHeight+2,MinHeight=20*PlaylistRowHeight+2,MaxHeight=20*PlaylistRowHeight+2,Padding=new Thickness(0),BorderThickness=new Thickness(1),Background=ControlTheme.Brush("#112031"),Foreground=Brushes.White,AllowDrop=true};
     readonly TextBox sceneName=new(){MaxLength=128},duration=new(){Text="10"};
     readonly ComboBox repeatMode=new(),fileKind=new(),durationMode=new(),transitionMode=new();
     readonly TextBox cycles=new(){Text="1"},transitionSeconds=new(){Text="1"};
@@ -47,6 +48,9 @@ sealed partial class MainWindow
     void BuildPlaylist(Panel parent)
     {
         var p=new StackPanel();p.Children.Add(Heading("PlaylistSection"));
+        var rowStyle=new Style(typeof(ListBoxItem));rowStyle.Setters.Add(new Setter(FrameworkElement.HeightProperty,PlaylistRowHeight));rowStyle.Setters.Add(new Setter(Control.PaddingProperty,new Thickness(6,0,6,0)));rowStyle.Setters.Add(new Setter(Control.VerticalContentAlignmentProperty,VerticalAlignment.Center));rowStyle.Setters.Add(new Setter(FrameworkElement.MarginProperty,new Thickness(0)));playlist.ItemContainerStyle=rowStyle;
+        ScrollViewer.SetVerticalScrollBarVisibility(playlist,ScrollBarVisibility.Auto);ScrollViewer.SetHorizontalScrollBarVisibility(playlist,ScrollBarVisibility.Disabled);ScrollViewer.SetCanContentScroll(playlist,true);
+        playlist.Margin=new Thickness(0,0,0,20);p.Children.Add(playlist);
         var fields=Columns(3);
         var a=new StackPanel();Field(a,"SceneName",sceneName,false);Put(fields,a,0);
         var b=new StackPanel();Field(b,"Duration",duration,false);Put(fields,b,1);
@@ -61,7 +65,6 @@ sealed partial class MainWindow
         durationMode.SelectionChanged+=(_,_)=>UpdateTimingFields();
         transitionMode.SelectionChanged+=(_,_)=>UpdateTimingFields();
         playlistEditors.AddRange(new UIElement[]{sceneName,duration,repeatMode,playlist,fileKind,durationMode,cycles,transitionMode,transitionSeconds});
-        playlist.Margin=new Thickness(0,0,0,20);p.Children.Add(playlist);
         playlist.SelectionChanged+=(_,_)=>{if(playlist.SelectedIndex>=0&&playlist.SelectedIndex<entries.Count&&!player.Active){var s=entries[playlist.SelectedIndex];sceneName.Text=s.Name;SetTiming(s);}};
         playlist.PreviewMouseLeftButtonDown+=(_,e)=>dragStart=e.GetPosition(playlist);
         playlist.PreviewMouseMove+=(_,e)=>{
@@ -175,7 +178,7 @@ sealed partial class MainWindow
     {
         if(!player.Active){StopPlaylist();return;}
         transitionFrom=player.TransitionDuration>0?lastOutput:null;
-        ApplyScene(player.Current!,true);playlist.SelectedIndex=player.Index;
+        ApplyScene(player.Current!,true);playlist.SelectedIndex=player.Index;playlist.ScrollIntoView(playlist.SelectedItem);
     }
     void StopPlaylist()
     {

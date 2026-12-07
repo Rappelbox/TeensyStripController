@@ -143,6 +143,11 @@ try{
     StorageFolders.WriteAtomic(preset,"ČAS");StorageFolders.WriteAtomic(preset,"ÄÖÜ");
     Check(System.IO.File.ReadAllText(preset)=="ÄÖÜ"&&System.IO.Directory.GetFiles(store.ExportFolder(0)).Length==1,"UTF8 atomic export");
     StorageFolders.WriteAtomic(store.WindowFile,"{}");Check(System.IO.File.Exists(store.WindowFile),"window settings folder");
+    var dest=new StorageFolders(tempRoot);dest.EnsureWritable();dest.MigrateLegacy(store.Root);
+    string copied=System.IO.Path.Combine(dest.ExportFolder(0),"ČAS.tms-preset");
+    Check(System.IO.File.ReadAllText(copied)=="ÄÖÜ"&&System.IO.File.Exists(dest.WindowFile)&&System.IO.File.Exists(preset),"legacy data copied, originals preserved");
+    StorageFolders.WriteAtomic(copied,"NEW");dest.MigrateLegacy(store.Root);
+    Check(System.IO.File.ReadAllText(copied)=="NEW"&&System.IO.File.ReadAllText(preset)=="ÄÖÜ","migration never overwrites");
 }finally{if(System.IO.Directory.Exists(tempRoot))System.IO.Directory.Delete(tempRoot,true);}
 Console.WriteLine("OK_MATRIX_STUDIO_CORE_TESTS");
 sealed class Fake(byte[] responses):ITransport

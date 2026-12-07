@@ -16,8 +16,8 @@ sealed partial class MainWindow
         {
             string path=GetStorage().WindowFile;
             if(!File.Exists(path)){
-                string local=Path.Combine(LocalRoot,"data","settings","window.json");
-                path=File.Exists(local)?local:LegacyWindowFile;
+                string[] previous=[Path.Combine(AppContext.BaseDirectory,"data","settings","window.json"),Path.Combine(LocalRoot,"settings","window.json"),Path.Combine(LocalRoot,"data","settings","window.json"),LegacyWindowFile];
+                path=previous.FirstOrDefault(File.Exists)??path;
             }
             if(!File.Exists(path))return;
             var s=JsonSerializer.Deserialize<WindowSettings>(File.ReadAllText(path));

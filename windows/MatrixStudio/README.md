@@ -1,4 +1,4 @@
-# Teensy Matrix Studio 0.3.2 (development)
+# Teensy Matrix Studio 0.3.3 (development)
 Independent Windows 10/11 x64 matrix controller. Teensy 4.0, firmware 1.5, 56x8 WS2812B on port 1 or 96x16 across ports 1–3, default vertical serpentine, top-left start. No DOF integration; no changes to firmware or other apps.
 
 ## Build and run
@@ -36,3 +36,8 @@ Each scene supports seconds (1–3600) or cycles (1–1000). A cycle uses actual
 The matrix preview and status stay above the tabs; Start text and Stop output stay below them. Home contains text, font, direction, alignment, primary color, speed and master brightness. Animations holds foreground/background effects, advanced font settings and background brightness, plus background-only playback and reset effects. Playlists holds scene editing, transitions and playback. Projects & files holds all import/export controls and an Open data folder button. Device holds connection, matrix mapping, color order, language and test modes. Tabs share the same controls/settings; switching tabs never stops playback. Stop output works even while a playlist is running.
 
 Runtime user data is organized under data/presets, data/playlists, data/projects and data/settings next to the executable. If the application directory is not writable, use %LOCALAPPDATA%/TeensyMatrixStudio/data instead. Exports must be saved in their assigned folder and matching extension; imports can be read from any location. Window settings are migrated by reading the previous window.json if the new one is absent; the old file is not deleted. Existing manually exported files are not moved automatically. Shipped application binaries and languages are unchanged. Firmware/protocol and JSON schema remain unchanged.
+
+## 0.3.3 combined editor and clean portable layout
+Text and animations share one three-column page. Connect/Disconnect is centered under the fixed preview, with all device settings in Device. Playlists show a fixed 20-row list (26 WPF units per row), scrollable for longer lists; the whole page can also scroll on small screens. All playback features and schema 2 remain unchanged.
+
+The release is a self-contained single-file Windows x64 executable. Language INIs remain in languages/, documentation in docs/. User folders presets/, playlists/, projects/ and settings/ are direct children of the executable directory. If unwritable, the same folders are created directly under %LOCALAPPDATA%/TeensyMatrixStudio/. Legacy data/ files are copied on first launch without overwriting destination files or deleting originals; window settings also support legacy paths. The .NET runtime may extract bundled native libraries to the Windows temporary directory. Extract to a clean folder and copy your old data/ folder over before first launch to migrate; do not overwrite a newer file. Firmware 1.5 is unchanged.
