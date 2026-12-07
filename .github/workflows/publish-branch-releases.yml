@@ -1,0 +1,122 @@
+name: Publish branch releases
+on:
+  push:
+    branches:
+      - external/matrix-studio
+    paths:
+      - '.github/workflows/publish-branch-releases.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tag: strip-studio-v0.1.1
+            ref: 748b2cc0463a0783441292c5859b9a7384caa2c6
+            title: 'Teensy Strip Studio v0.1.1 / Firmware 1.5'
+            app: strip
+            version: '0.1.1'
+            prerelease: false
+          - tag: strip-studio-v0.2.0-preview
+            ref: 462f302a8fb77be832442b616d00d3887c7128d9
+            title: 'Teensy Strip Studio v0.2.0 – Effect Engine & Cabinet Configurator'
+            app: strip
+            version: '0.2.0'
+            prerelease: true
+          - tag: matrix-studio-v0.3.2
+            ref: 9efa0afa0673a66461ab93d495e5692d4d2da287
+            title: 'Teensy Matrix Studio v0.3.2 – Tabbed Professional Control'
+            app: matrix
+            version: '0.3.2'
+            prerelease: true
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: release-docs
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ matrix.ref }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        if: matrix.app == 'matrix'
+        with:
+          dotnet-version: '10.0.x'
+      - name: Build and package
+        shell: pwsh
+        env:
+          APP: ${{ matrix.app }}
+          VERSION: ${{ matrix.version }}
+          TAG: ${{ matrix.tag }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $package = Join-Path $PWD 'package'
+          New-Item -ItemType Directory -Path $package | Out-Null
+          $notes = Join-Path $PWD "release-docs/release-notes/$env:TAG.md"
+          Copy-Item $notes "$package/README.md"
+          Copy-Item 'source/LICENSE' "$package/LICENSE"
+          $buildStatus = ''
+          if ($env:APP -eq 'matrix') {
+            Push-Location source/windows/MatrixStudio
+            try {
+              dotnet run --project Tests -c Release
+              if ($LASTEXITCODE -ne 0) { throw 'Core tests failed' }
+              dotnet publish App -c Release -r win-x64 --self-contained true -o $package
+              if ($LASTEXITCODE -ne 0) { throw 'Matrix build failed' }
+              $p = Start-Process -FilePath "$package/MatrixStudio.exe" -ArgumentList '--self-test' -Wait -PassThru
+              if ($p.ExitCode -ne 0) { throw 'WPF smoke test failed' }
+              $buildStatus = 'Windows x64 compilation, Core tests and WPF smoke test passed.'
+            } finally { Pop-Location }
+            $asset = "MatrixStudio-$env:VERSION-win-x64.zip"
+          } else {
+            Copy-Item 'source/windows/StripStudio/*' $package -Recurse -Force
+            $compiler = "$env:SystemRoot/Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+            if (!(Test-Path $compiler)) { $compiler = "$env:SystemRoot/Microsoft.NET/Framework/v4.0.30319/csc.exe" }
+            $files = @(Get-ChildItem "$package/*.cs" | ForEach-Object FullName)
+            $exe = "$package/StripStudio-$env:VERSION.exe"
+            & $compiler /nologo /target:winexe /optimize+ /platform:anycpu /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll "/out:$exe" $files
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path $exe)) {
+              if (Test-Path $exe) { Remove-Item $exe -Force }
+              $buildStatus = 'Windows compilation failed in CI. Source preview only; no executable is included. See the build log.'
+              $asset = "StripStudio-$env:VERSION-source.zip"
+              if ($env:VERSION -eq '0.1.1') { throw 'Baseline compilation failed; regular release not published' }
+            } else {
+              $buildStatus = 'Windows compilation passed. Physical hardware and DOF integration were not tested in CI.'
+              $asset = "StripStudio-$env:VERSION-windows.zip"
+            }
+          }
+          Add-Content -Path "$package/README.md" -Value "`n## Build verification`n$buildStatus" -Encoding utf8
+          Copy-Item "$package/README.md" release-body.md
+          Compress-Archive -Path "$package/*" -DestinationPath $asset -CompressionLevel Optimal
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $asset" | Set-Content "$asset.sha256" -Encoding ascii
+          "RELEASE_ASSET=$asset" | Out-File $env:GITHUB_ENV -Append
+      - name: Publish tagged GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ matrix.tag }}
+          TARGET: ${{ matrix.ref }}
+          RELEASE_TITLE: ${{ matrix.title }}
+          PRE: ${{ matrix.prerelease }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          gh release view $env:TAG --repo $env:GH_REPO --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0) { Write-Host 'Release already exists; leaving unchanged.'; exit 0 }
+          $tagRef = git -C source ls-remote --tags origin "refs/tags/$env:TAG" "refs/tags/$env:TAG^{}"
+          if ($tagRef) {
+            $lines = @($tagRef)
+            if ($lines[-1].Split("`t")[0] -ne $env:TARGET) { throw 'Existing tag points to a different commit' }
+          }
+          $flags = @()
+          if ($env:PRE -eq 'true') { $flags += '--prerelease'; $flags += '--latest=false' } else { $flags += '--latest' }
+          gh release create $env:TAG $env:RELEASE_ASSET "$env:RELEASE_ASSET.sha256" --repo $env:GH_REPO --target $env:TARGET --title $env:RELEASE_TITLE --notes-file release-body.md @flags
+          if ($LASTEXITCODE -ne 0) { throw 'Release creation failed' }
