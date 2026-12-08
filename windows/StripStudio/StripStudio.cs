@@ -74,7 +74,7 @@ class Studio:Form {
  long due;int frames;int stride,lastPort;byte[] packet;string selected;Port[] group;int[][] offsets;bool changing;
  [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint p);
  [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint p);
- static string ProfilePath {get{return Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"profile.xml");}}
+ static string ProfilePath {get{return PortableStorage.ProfilePath;}}
  static void Check(bool ok,string why){if(!ok)throw new InvalidDataException(why);}
  static string[] Orders={"RGB","RBG","GRB","GBR","BRG","BGR"};
  public static void Validate(Port[] p){
@@ -96,7 +96,7 @@ class Studio:Form {
   foreach(var g in p.Where(a=>a.Mode=="Matrix").GroupBy(a=>a.Target))Check(g.Max(a=>a.X+a.Width)*g.Max(a=>a.Y+a.Height)<=65536,"Matrix canvas exceeds 65536 pixels.");
  }
  static Port[] Read(string path){using(var f=File.OpenRead(path))return (Port[])new XmlSerializer(typeof(Port[])).Deserialize(f);}
- static void Save(string path,Port[] data){var tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+ static void Save(string path,Port[] data){Directory.CreateDirectory(Path.GetDirectoryName(path));var tmp=path+"."+Guid.NewGuid().ToString("N")+".tmp";
   try{using(var f=File.Create(tmp))new XmlSerializer(typeof(Port[])).Serialize(f,data);if(File.Exists(path))File.Replace(tmp,path,null);else File.Move(tmp,path);}finally{if(File.Exists(tmp))File.Delete(tmp);}}
  void Safe(Action a){try{a();}catch(Exception ex){status.Text=ex.Message;MessageBox.Show(this,ex.Message,"Strip Studio",MessageBoxButtons.OK,MessageBoxIcon.Warning);}}
  Button Btn(FlowLayoutPanel bar,string title,Action action){Button b=new Button{Text=title,AutoSize=true,Height=30};bar.Controls.Add(b);b.Click+=(s,e)=>Safe(action);return b;}
@@ -106,11 +106,12 @@ class Studio:Form {
  void Choices(string name,params string[] values){var c=new DataGridViewComboBoxColumn{Name=name,DataPropertyName=name,HeaderText=name};c.Items.AddRange(values);grid.Columns.Add(c);}
  void Field(string name,bool read){grid.Columns.Add(new DataGridViewTextBoxColumn{Name=name,HeaderText=name,DataPropertyName=name,ReadOnly=read});}
  public Studio(){
+  PortableStorage.Initialize();
   Text="GGS | Teensy Strip Studio 0.2.0";Width=1190;Height=690;MinimumSize=new Size(850,580);Font=new Font("Segoe UI",9);
   var outer=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=3,ColumnCount=1};Controls.Add(outer);
   outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));outer.RowStyles.Add(new RowStyle(SizeType.Percent,100));outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
   var top=Bar();outer.Controls.Add(top,0,0);LabelAt(top,"USB serial");Combo(top,com,new string[0],95);Btn(top,"Refresh",RefreshPorts);conn=Btn(top,"Connect",Connect);
-  Btn(top,"All off",Stop);LabelAt(top,"Brightness %");bright.Minimum=1;bright.Maximum=100;bright.Value=12;bright.Width=52;top.Controls.Add(bright);
+  Btn(top,"All off",Stop);Btn(top,"Setup assistant",OpenCabinetWizard);LabelAt(top,"Brightness %");bright.Minimum=1;bright.Maximum=100;bright.Value=12;bright.Width=52;top.Controls.Add(bright);
   rate.AutoSize=true;rate.Margin=new Padding(12,8,2,3);top.Controls.Add(rate);
   var tabs=new TabControl{Dock=DockStyle.Fill};outer.Controls.Add(tabs,0,1);var playback=new TabPage("Playback & tests");var wiring=new TabPage("Port layout");tabs.TabPages.Add(playback);tabs.TabPages.Add(wiring);
   var effectsTab=new TabPage("DOF Effects");tabs.TabPages.Add(effectsTab);
@@ -145,7 +146,7 @@ class Studio:Form {
   var tx=Bar();layout.Controls.Add(tx,0,2);LabelAt(tx,"Text");words.Text="GERMAN GAMING SUPPLIES";words.Width=215;words.MaxLength=256;tx.Controls.Add(words);Btn(tx,"Color",delegate{using(var d=new ColorDialog{Color=ink})if(d.ShowDialog()==DialogResult.OK)ink=d.Color;});LabelAt(tx,"px/s");speed.Minimum=1;speed.Maximum=300;speed.Value=25;speed.Width=55;tx.Controls.Add(speed);Btn(tx,"Still text",()=>Start("Still text"));Btn(tx,"Scroll text",()=>Start("Scroll text"));
   var mb=Bar();layout.Controls.Add(mb,0,3);LabelAt(mb,"Scaling");Combo(mb,fit,new[]{"Crop","Fit","Stretch"},90);Btn(mb,"Open image / GIF",OpenMedia);layout.Controls.Add(preview,0,4);
   var wg=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=2,ColumnCount=1};wiring.Controls.Add(wg);wg.RowStyles.Add(new RowStyle(SizeType.AutoSize));wg.RowStyles.Add(new RowStyle(SizeType.Percent,100));var wb=Bar();wg.Controls.Add(wb,0,0);
-  apply=Btn(wb,"Apply & save",Apply);Btn(wb,"Cabinet XML Designer",delegate{using(var designer=new CabinetDesigner(CabinetReleasePort,CabinetRestorePort,delegate{return link.Online?com.Text:null;}))designer.ShowDialog(this);});Btn(wb,"Import profile",Import);Btn(wb,"Export profile",Export);LabelAt(wb,"Panel offsets are in pixels. For strips, a right-hand start reverses the direction.");
+  apply=Btn(wb,"Apply & save",Apply);Btn(wb,"Setup assistant",OpenCabinetWizard);Btn(wb,"Cabinet XML Designer",delegate{using(var designer=new CabinetDesigner(CabinetReleasePort,CabinetRestorePort,delegate{return link.Online?com.Text:null;}))designer.ShowDialog(this);});Btn(wb,"Import profile",Import);Btn(wb,"Export profile",Export);LabelAt(wb,"Panel offsets are in pixels. For strips, a right-hand start reverses the direction.");
   grid.AutoGenerateColumns=false;grid.AllowUserToAddRows=false;grid.AllowUserToDeleteRows=false;grid.RowHeadersVisible=false;grid.Dock=DockStyle.Fill;grid.AutoSizeColumnsMode=DataGridViewAutoSizeColumnsMode.AllCells;wg.Controls.Add(grid,0,1);
   Field("Number",true);Choices("Mode","Off","Matrix","Strip");Field("Count",false);Choices("Order",Orders);Field("Target",false);foreach(string n in new[]{"Width","Height","X","Y"})Field(n,false);Choices("Start","Top left","Top right","Bottom left","Bottom right");Choices("Scan","Rows","Columns");grid.Columns["Scan"].HeaderText="Physical LED path";grid.Columns["Scan"].ToolTipText="Rows: LED 2 is beside LED 1. Columns: LED 2 is above or below LED 1.";grid.Columns.Add(new DataGridViewCheckBoxColumn{Name="Zigzag",DataPropertyName="Zigzag"});
   foreach(DataGridViewColumn col in grid.Columns)col.SortMode=DataGridViewColumnSortMode.NotSortable;
@@ -153,7 +154,52 @@ class Studio:Form {
   ports=Port.Default();string notice="Offline preview";try{if(File.Exists(ProfilePath)){var saved=Read(ProfilePath);Validate(saved);ports=saved;}}catch(Exception e){notice="Default layout loaded: "+e.Message;}
   effectCatalog=new EffectCatalog(AppDomain.CurrentDomain.BaseDirectory);RefreshEffects();
   Bind();RefreshPorts();status.Text=notice;timeBeginPeriod(1);Application.Idle+=OnIdle;
+  Shown+=(sender,args)=>{
+   if(CabinetWizardPreferences.Read().ShowAtStartup)
+    BeginInvoke(new Action(OpenCabinetWizard));
+  };
   FormClosing+=(s,e)=>{Application.Idle-=OnIdle;try{Disconnect();}catch{}finally{timeEndPeriod(1);if(media!=null)media.Dispose();}};
+ }
+ void OpenCabinetWizard(){
+  try{
+   var preferences=CabinetWizardPreferences.Read();
+   CabinetWizardAction action;
+   string path;
+   using(var wizard=new CabinetSetupWizard(preferences)){
+    if(wizard.ShowDialog(this)!=DialogResult.OK)return;
+    action=wizard.SelectedAction;path=wizard.SelectedFile;
+   }
+   using(var designer=new CabinetDesigner(CabinetReleasePort,CabinetRestorePort,delegate{return link.Online?com.Text:null;})){
+    if(action==CabinetWizardAction.ImportCabinet){
+     designer.LoadXmlFromPath(path);
+     try{
+      var imported=designer.BuildStudioPorts();
+      if(MessageBox.Show(this,
+        "The DOF cabinet.xml has been imported into the editor.\n\n"+
+        "Also apply the detected LED assignments to Strip Studio now? "+
+        "Your existing Studio profile will be replaced only if you choose Yes.\n\n"+
+        "A backup of the existing profile will be created.",
+        "Import DOF cabinet layout",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes){
+       if(File.Exists(ProfilePath)){
+        string backup=ProfilePath+"."+DateTime.Now.ToString("yyyyMMdd-HHmmss")+".bak";
+        File.Copy(ProfilePath,backup,false);
+       }
+       Disconnect();
+       Save(ProfilePath,imported);
+       ports=imported;Bind();RefreshPorts();
+       status.Text="Cabinet XML imported; Studio port profile updated.";
+      }
+     }catch(Exception ex){
+      MessageBox.Show(this,"DOF data loaded into the Cabinet Configurator, but the Studio profile cannot be applied automatically:\n"+
+        ex.Message+"\n\nYou can edit it in the Cabinet Configurator and export a Studio profile separately.",
+        "Import needs review",MessageBoxButtons.OK,MessageBoxIcon.Information);
+     }
+    }else if(action!=CabinetWizardAction.NewCabinet){
+     designer.PrepareWizardTask(action);
+    }
+    designer.ShowDialog(this);
+   }
+  }catch(Exception ex){Safe(delegate{throw new InvalidDataException("Setup assistant: "+ex.Message,ex);});}
  }
  void AddEffectNumeric(FlowLayoutPanel row,string label,NumericUpDown control,int min,int max,int value){
   LabelAt(row,label);control.Minimum=min;control.Maximum=max;control.Value=value;control.Width=70;row.Controls.Add(control);
