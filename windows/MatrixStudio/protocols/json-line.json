@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "timeoutMs": 2000,
+  "name": "JSON line – text",
+  "format": "json-line",
+  "jsonPath": "text",
+  "baud": 115200
+}

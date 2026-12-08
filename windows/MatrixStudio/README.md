@@ -1,4 +1,4 @@
-# Teensy Matrix Studio 0.3.3 (development)
+# Teensy Matrix Studio 0.4.0 (development)
 Independent Windows 10/11 x64 matrix controller. Teensy 4.0, firmware 1.5, 56x8 WS2812B on port 1 or 96x16 across ports 1–3, default vertical serpentine, top-left start. No DOF integration; no changes to firmware or other apps.
 
 ## Build and run
@@ -41,3 +41,6 @@ Runtime user data is organized under data/presets, data/playlists, data/projects
 Text and animations share one three-column page. Connect/Disconnect is centered under the fixed preview, with all device settings in Device. Playlists show a fixed 20-row list (26 WPF units per row), scrollable for longer lists; the whole page can also scroll on small screens. All playback features and schema 2 remain unchanged.
 
 The release is a self-contained single-file Windows x64 executable. Language INIs remain in languages/, documentation in docs/. User folders presets/, playlists/, projects/ and settings/ are direct children of the executable directory. If unwritable, the same folders are created directly under %LOCALAPPDATA%/TeensyMatrixStudio/. Legacy data/ files are copied on first launch without overwriting destination files or deleting originals; window settings also support legacy paths. The .NET runtime may extract bundled native libraries to the Windows temporary directory. Extract to a clean folder and copy your old data/ folder over before first launch to migrate; do not overwrite a newer file. Firmware 1.5 is unchanged.
+
+## 0.4.0 standalone and serial input
+Firmware 1.5 and 2.0 supported. Device tab: disconnect Studio output, select COM, read status, upload the one playlist (128 KiB limit), play/stop, or export a compiled device package into projects/. The firmware starts the stored playlist at boot; valid external LED commands pause it and resume after two seconds of silence. Studio stops transmitting idle frames on firmware 2.0. Firmware updates are manual. External input tab opens a separate serial COM port. Protocol profiles in protocols/*.json define baud, line format, field/path, delimiters, RGB order, sync and timeout. Supported declarative formats: UTF-8 lines, delimited lines, JSON lines, fixed row-major RGB frames, legacy Teensy LED commands with ACK. Raw external frames are background for own text; local playlist has priority. External text plays only when output is idle. No virtual COM driver, arbitrary parser code or network API. Input uses matrix profile at connection time; disconnect before changing profile. Hardware verification remains necessary.

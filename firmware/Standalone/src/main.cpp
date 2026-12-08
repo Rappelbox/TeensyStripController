@@ -42,6 +42,7 @@ bool commit(){
  if(!ok){fs.remove(tmp);return false;}
  // Never remove the active valid slot. Inactive replacement can fail without losing it.
  fs.remove(slots[slot]);if(!fs.rename(tmp,slots[slot]))return false;
+ uint32_t verifiedSize,verifiedGen;if(!loadSlot(slot,stage,verifiedSize,verifiedGen)||verifiedSize!=expected||verifiedGen!=generation+1){fs.remove(slots[slot]);return false;}
  uint8_t*t=active;active=stage;stage=t;activeSize=expected;generation++;activeSlot=slot;
  player.program=candidate;player.start(millis());manualStop=false;hostActivity();uploading=false;return true;
 }
@@ -86,7 +87,7 @@ void readSerial(){
 void loop(){
  readSerial();uint32_t now=millis();
  if(uploading&&now-uploadAt>5000)uploading=false;
- if(host&&now-lastHost>=QuietMs){player.advance(now,true);host=false;if(!player.running)black();}
+ if(host&&now-lastHost>=QuietMs){player.advance(now,true);host=false;if(activeSize&&!player.running)black();}
  player.advance(now,host||manualStop);
  if(!host&&!manualStop&&now-lastFrame>=17){
   lastFrame=now;if(player.running){player.draw();for(unsigned i=0;i<Pixels;i++)leds.setPixel(i,0);

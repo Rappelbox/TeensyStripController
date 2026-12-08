@@ -1,0 +1,27 @@
+name: Teensy standalone firmware
+on:
+  push:
+    branches: [external/matrix-studio]
+    paths:
+      - 'firmware/Standalone/**'
+      - '.github/workflows/standalone-firmware.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: g++ -std=c++17 -Wall -Wextra -O2 firmware/Standalone/tests/playlist_test.cpp -o /tmp/playlist-test && /tmp/playlist-test
+      - run: pip install platformio==6.1.18
+      - run: pio run -d firmware/Standalone
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Teensy40-Standalone-2.0.0
+          path: |
+            firmware/Standalone/.pio/build/teensy40/firmware.hex
+            firmware/Standalone/README.md

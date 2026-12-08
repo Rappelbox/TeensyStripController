@@ -75,7 +75,7 @@ public sealed class Protocol(ITransport transport)
     {
         if(stride!=448&&stride!=512)throw new ArgumentOutOfRangeException(nameof(stride));
         var v=Command([(byte)'V'],2);
-        if(v[0]!=1 || v[1]!=5) throw new System.IO.IOException("Expected firmware 1.5");
+        if(!((v[0]==1&&v[1]==5)||(v[0]==2&&v[1]==0))) throw new System.IO.IOException("Expected firmware 1.5 or 2.0");
         var m=Command([(byte)'M'],2);
         if(m[0]*256+m[1]!=512) throw new System.IO.IOException("Expected 512 LED limit");
         // Clear all outputs at the old maximum length before reconfiguring.

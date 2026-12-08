@@ -57,7 +57,7 @@ sealed partial class MainWindow : Window
     bool ready, closing, allowingClose;
     public MainWindow(bool selfTest=false)
     {
-        Title="Teensy Matrix Studio 0.3.3"; Width=1440;Height=1000;MinWidth=980;MinHeight=620;
+        Title="Teensy Matrix Studio 0.4.0"; Width=1440;Height=1000;MinWidth=980;MinHeight=620;
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         ControlTheme.Apply(this);
         var panel=new Grid{Margin=new Thickness(20),MaxWidth=1580};
@@ -119,7 +119,8 @@ sealed partial class MainWindow : Window
         orders.SelectedIndex=0;
         var tests=new StackPanel();tests.Children.Add(Heading("HardwareTests"));Field(tests,"Test",modes,false);
         var testCard=Card(tests,20);testCard.Margin=new Thickness(0,20,0,0);devicePage.Children.Add(testCard);
-        AddTab("TabDevice",devicePage);tabs.SelectedIndex=0;
+        BuildStandalone(devicePage);AddTab("TabDevice",devicePage);
+        var externalPage=new StackPanel();BuildExternal(externalPage);AddTab("TabExternal",externalPage);tabs.SelectedIndex=0;
         var footer=new StackPanel();
         var controls=Columns(2);Put(controls,start,0);Put(controls,stopText,1);
         start.Background=ControlTheme.Brush("#176C56");stopText.Background=ControlTheme.Brush("#39516A");footer.Children.Add(controls);
@@ -152,10 +153,12 @@ sealed partial class MainWindow : Window
             }
         languages.SelectionChanged+=(_,_)=>{if(languages.SelectedIndex>=0)LoadLanguage(languageCodes[languages.SelectedIndex]);};
         languages.SelectedIndex=0;
-        if(!selfTest){InitializeStorage();RestoreWindowSettings();RefreshPorts();timer.Tick+=(_,_)=>RenderFrame();timer.Start();}
+        if(!selfTest){InitializeStorage();RestoreWindowSettings();RefreshPorts();RefreshInputPorts();timer.Tick+=(_,_)=>RenderFrame();timer.Start();}
         Closing+=async (_,e)=>{
             if(allowingClose)return;
+            if(deviceBusy){e.Cancel=true;return;}
             e.Cancel=true;if(closing)return;closing=true;timer.Stop();if(!selfTest)SaveWindowSettings();
+            if(inputSession is {} ins){ins.Stop();try{await ins.Completion;}catch{}}
             if(session is {} s){s.Stop();try{await s.Completion;}catch{}}
             allowingClose=true;Close();
         };
@@ -218,7 +221,7 @@ sealed partial class MainWindow : Window
     internal static void SelfTest()
     {
         var window=new MainWindow(true);
-        if(window.tabs.Items.Count!=4||window.tabs.SelectedIndex!=0)throw new Exception("Tab navigation");
+        if(window.tabs.Items.Count!=5||window.tabs.SelectedIndex!=0)throw new Exception("Tab navigation");
         if(window.connect.Parent is not StackPanel header||!header.Children.Contains(window.connect)||header.Children.IndexOf(window.connect)!=header.Children.Count-1||window.connect.HorizontalAlignment!=HorizontalAlignment.Center)throw new Exception("Global centered connection");
         foreach(var language in new[]{0,1,2})
         {
@@ -230,7 +233,7 @@ sealed partial class MainWindow : Window
                 window.profiles.SelectedIndex=profileIndex;window.start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 window.RenderFrame();window.Measure(new Size(1440,1050));window.Arrange(new Rect(0,0,1440,1050));
                 if(window.bitmap.PixelWidth!=window.profile.Width)throw new Exception("Preview dimensions");
-                for(int tab=0;tab<4;tab++){window.tabs.SelectedIndex=tab;window.UpdateLayout();window.RenderFrame();if(!window.textRunning)throw new Exception("Tab changed playback");}
+                for(int tab=0;tab<5;tab++){window.tabs.SelectedIndex=tab;window.UpdateLayout();window.RenderFrame();if(!window.textRunning)throw new Exception("Tab changed playback");}
                 window.tabs.SelectedIndex=0;
             }
         }
@@ -275,7 +278,7 @@ sealed partial class MainWindow : Window
     }
     void ChangeProfile()
     {
-        if(loadingLanguage||session!=null)return;
+        if(loadingLanguage||session!=null||inputSession!=null)return;
         var selected=profiles.SelectedIndex==1?MatrixProfile.Large:MatrixProfile.Small;
         profile=selected with{Columns=wiringModes.SelectedIndex!=1,RotateMiddle=selected.Ports==3&&rotateMiddle.IsChecked==true};
         rotateMiddle.IsEnabled=profile.Ports==3;
@@ -359,9 +362,10 @@ sealed partial class MainWindow : Window
     }
     async void Toggle()
     {
-        if(closing)return;
+        if(closing||deviceBusy)return;
         if(session is {} current){connect.IsEnabled=false;current.Stop();return;}
         if(ports.SelectedItem is not string port){status.Text=T("SelectPort");return;}
+        if(string.Equals(inputSession?.PortName,port,StringComparison.OrdinalIgnoreCase)){status.Text=T("InputPortConflict");return;}
         ready=false;status.Text=T("Connecting");connect.IsEnabled=false;ports.IsEnabled=false;refresh.IsEnabled=false;profiles.IsEnabled=wiringModes.IsEnabled=rotateMiddle.IsEnabled=false;
         var s=new SerialSession(port,profile,version=>Dispatcher.BeginInvoke(new Action(()=>{
             if(closing)return;ready=true;status.Text=T("Online")+" | "+port+" | FW "+version;connect.Content=T("Disconnect");connect.IsEnabled=true;
@@ -381,13 +385,17 @@ sealed partial class MainWindow : Window
         UpdateMetrics();textSpeedValue.Text=$"{speed.Value:F0}";fontSizeValue.Text=$"{size.Value:F0} px";spacingValue.Text=$"{spacing.Value:F0} px";
         bgLevelValue.Text=$"{backgroundLevel.Value:F0}%";masterValue.Text=$"{brightness.Value:F0}%";speedValue.Text=$"{backgroundSpeed.Value:F1}";scaleValue.Text=$"{patternScale.Value:F0}";
         int output=modes.SelectedIndex;
+        var external=ExternalFrame();if(inputSession!=null)inputState.Text=T(external!=null?"ExternalActive":"InputWaiting");
         Rgb[] pixels;
         if(output==8||output==9)
         {
             ReadColor(background,ref lastBackground);ReadColor(background2,ref lastBackground2);
             var bg=BackgroundEngine.Render(profile,new((BackgroundEffect)Math.Max(0,backgrounds.SelectedIndex),lastBackground,lastBackground2,(int)backgroundLevel.Value,1,(int)patternScale.Value),backgroundPhase);
+            if(external?.Pixels is {} input&&input.Length==profile.Count&&!player.Active)bg=input;
             pixels=output==8&&textRunning?RenderText(now,bg):bg;
         }
+        else if(output==0&&external?.Pixels is {} input&&input.Length==profile.Count)pixels=input;
+        else if(output==0&&external?.Text is {} incoming)pixels=ExternalText(incoming,now);
         else pixels=profile.TestFrame(Math.Max(0,output),now);
         pixels=SceneTransition.Scale(pixels,(int)brightness.Value);
         if(player.IsTransitioning(now)&&transitionFrom is {} previous&&previous.Length==pixels.Length)
@@ -397,7 +405,7 @@ sealed partial class MainWindow : Window
         var bytes=new byte[profile.Count*4];
         for(int i=0;i<pixels.Length;i++){bytes[4*i]=pixels[i].B;bytes[4*i+1]=pixels[i].G;bytes[4*i+2]=pixels[i].R;}
         bitmap.WritePixels(new Int32Rect(0,0,profile.Width,profile.Height),bytes,profile.Width*4,0);
-        if(ready&&session is {} s)s.Submit(profile.Packet(pixels,100,orders.SelectedItem as string??"GRB"));
+        if(ready&&session is {} s){if(s.Version=="2.0"&&output==0&&external==null)s.Suspend();else s.Submit(profile.Packet(pixels,100,orders.SelectedItem as string??"GRB"));}
         fps.Text=ready&&session!=null?$"{session.Fps:F1} FPS (ACK)":T("Preview");
     }
 }

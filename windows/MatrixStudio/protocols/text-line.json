@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "timeoutMs": 2000,
+  "name": "UTF-8 text line",
+  "format": "text-line",
+  "baud": 115200,
+  "terminator": "LF"
+}

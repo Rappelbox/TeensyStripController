@@ -149,6 +149,16 @@ try{
     StorageFolders.WriteAtomic(copied,"NEW");dest.MigrateLegacy(store.Root);
     Check(System.IO.File.ReadAllText(copied)=="NEW"&&System.IO.File.ReadAllText(preset)=="ÄÖÜ","migration never overwrites");
 }finally{if(System.IO.Directory.Exists(tempRoot))System.IO.Directory.Delete(tempRoot,true);}
+var deviceBlob=DevicePlaylist.Compile([scene],MatrixProfile.Small,"GRB",RepeatMode.Loop,s=>FontCatalog.Build(s.Font,s.Text,s.Spacing));
+Check(deviceBlob.AsSpan(0,4).SequenceEqual("TMS2"u8)&&deviceBlob[8]==1&&deviceBlob[9]==1,"device package header");
+Check(DevicePlaylist.Crc32("123456789"u8)==0xcbf43926,"device CRC32");
+Check(System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(deviceBlob.AsSpan(12))==2000,"device duration");
+var decoder=new InputDecoder(InputDefinition.Load("{\"format\":\"json-line\",\"jsonPath\":\"status.text\"}"),MatrixProfile.Small);
+InputFrame? incoming=null;foreach(byte v in System.Text.Encoding.UTF8.GetBytes("{\"status\":{\"text\":\"ČAS\"}}\n"))decoder.Feed(v,x=>incoming=x);
+Check(incoming?.Text=="ČAS","JSON serial input UTF8");
+decoder=new InputDecoder(InputDefinition.Load("{\"format\":\"teensy-led\",\"colorOrder\":\"GRB\"}"),MatrixProfile.Small);
+incoming=null;var replies=new List<byte>();foreach(byte v in new byte[]{(byte)'L',1,192,(byte)'F',0,0,0,1,0,255,0,(byte)'O'})decoder.Feed(v,x=>incoming=x,x=>replies.AddRange(x));
+Check(incoming?.Pixels?[0]==red&&replies.SequenceEqual(new byte[]{65,65,65}),"legacy serial frame and ACK");
 Console.WriteLine("OK_MATRIX_STUDIO_CORE_TESTS");
 sealed class Fake(byte[] responses):ITransport
 {

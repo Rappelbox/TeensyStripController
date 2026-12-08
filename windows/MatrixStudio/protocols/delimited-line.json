@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "timeoutMs": 2000,
+  "name": "Delimited STATUS;text",
+  "format": "delimited-line",
+  "prefix": "STATUS;",
+  "delimiter": ";",
+  "field": 0,
+  "baud": 115200
+}

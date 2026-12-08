@@ -6,9 +6,9 @@ namespace MatrixStudio;
 sealed class SerialTransport : ITransport
 {
     readonly SerialPort port;
-    public SerialTransport(string name)
+    public SerialTransport(string name,int timeout=600)
     {
-        port=new SerialPort(name,115200){ReadTimeout=600,WriteTimeout=800,DtrEnable=true,Handshake=Handshake.None};
+        port=new SerialPort(name,115200){ReadTimeout=timeout,WriteTimeout=Math.Max(timeout,800),DtrEnable=true,Handshake=Handshake.None};
         try { port.Open(); port.DiscardInBuffer(); } catch { port.Dispose(); throw; }
     }
     public void Write(byte[] data)=>port.Write(data,0,data.Length);
@@ -21,6 +21,7 @@ sealed class SerialSession
     readonly CancellationTokenSource stop=new();
     readonly Task worker;
     byte[]? latest;
+    public string Version {get;private set;}="";
     public double Fps { get; private set; }
     public Task Completion=>worker;
     public SerialSession(string port, MatrixProfile profile, Action<string> ready)
@@ -28,7 +29,7 @@ sealed class SerialSession
         worker=Task.Run(async ()=>{
             using var transport=new SerialTransport(port);
             var protocol=new Protocol(transport);
-            ready(protocol.Initialize(profile.Stride));
+            Version=protocol.Initialize(profile.Stride);ready(Version);
             var clock=Stopwatch.StartNew();
             double due=0, measured=0; int frames=0;
             try
@@ -54,5 +55,6 @@ sealed class SerialSession
         });
     }
     public void Submit(byte[] packet)=>Volatile.Write(ref latest,packet);
+    public void Suspend()=>Volatile.Write(ref latest,null);
     public void Stop()=>stop.Cancel();
 }

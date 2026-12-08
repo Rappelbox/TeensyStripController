@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "timeoutMs": 2000,
+  "name": "RGB frame (row-major, AA55 sync)",
+  "format": "rgb-frame",
+  "syncHex": "AA55",
+  "colorOrder": "RGB",
+  "baud": 921600
+}

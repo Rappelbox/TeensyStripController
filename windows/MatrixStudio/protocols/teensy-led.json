@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "timeoutMs": 2000,
+  "name": "Teensy LED protocol (legacy GRB)",
+  "format": "teensy-led",
+  "colorOrder": "GRB",
+  "baud": 115200
+}
