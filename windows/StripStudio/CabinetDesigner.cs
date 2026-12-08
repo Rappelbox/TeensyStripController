@@ -14,12 +14,7 @@ public sealed class CabinetDesigner : Form {
   "Playfield strip left","Playfield strip right","Speaker rings","Backbox","Undercab","Unused output 9","Unused output 10"
  };
  static readonly string[] Orders={"RGB","RBG","GRB","GBR","BRG","BGR"};
- static readonly string[] Arrangements={
- "LeftRightTopDown","LeftRightBottomUp","RightLeftTopDown","RightLeftBottomUp",
- "TopDownLeftRight","TopDownRightLeft","BottomUpLeftRight","BottomUpRightLeft",
- "LeftRightAlternateTopDown","LeftRightAlternateBottomUp","RightLeftAlternateTopDown","RightLeftAlternateBottomUp",
- "TopDownAlternateLeftRight","TopDownAlternateRightLeft","BottomUpAlternateLeftRight","BottomUpAlternateRightLeft"
- };
+ static readonly string[] Arrangements=DofLedMapping.Names;
  sealed class PortConfig {
   public int Count,Width,Height;
   public string Order="GRB",Arrangement="LeftRightTopDown";
@@ -114,7 +109,8 @@ public sealed class CabinetDesigner : Form {
   Label(settings,"Matrix width (LEDs)");SetupNum(width,1,512,80);settings.Controls.Add(width);
   Label(settings,"Matrix height (LEDs)");SetupNum(height,1,512,80);settings.Controls.Add(height);
   Label(settings,"RGB channel sequence");SetupCombo(order,Orders,155);settings.Controls.Add(order);
-  Label(settings,"LED direction / wiring order");SetupCombo(arrangement,Arrangements,260);settings.Controls.Add(arrangement);
+  Label(settings,"DOF direction / LED wiring order");SetupCombo(arrangement,Arrangements,330);settings.Controls.Add(arrangement);
+  AddButton(settings,"Test this port now",StartHardwareTest);
   Label(settings,"Speaker rings (port 6)");
   ringPanel.Width=560;ringPanel.Height=460;settings.Controls.Add(ringPanel);
   var ringSettings=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.TopDown,WrapContents=false,AutoScroll=true};ringPanel.Controls.Add(ringSettings);
@@ -314,6 +310,8 @@ public sealed class CabinetDesigner : Form {
  }
  void ValidateAll(){
   if(String.IsNullOrWhiteSpace(cabName.Text))throw new InvalidDataException("Enter a cabinet name.");
+  for(int i=0;i<10;i++)if(!DofLedMapping.IsValid(ports[i].Arrangement))
+   throw new InvalidDataException("Port "+(i+1)+" has an unsupported case-sensitive DOF LedStripArrangementEnum value: "+ports[i].Arrangement);
   if(!System.Text.RegularExpressions.Regex.IsMatch(comPort.Text.Trim(),@"^COM[1-9][0-9]*$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))throw new InvalidDataException("Enter a valid COM port such as COM3.");
   for(int i=0;i<10;i++){
    var p=ports[i];
@@ -575,9 +573,25 @@ public sealed class CabinetDesigner : Form {
    }
   }
  }
+ void ValidateSelectedPort(){
+  var p=ports[selected];
+  if(p.Count<=0||p.Count>512)throw new InvalidDataException("Choose 1–512 LEDs for the selected output.");
+  if(!Orders.Contains(p.Order))throw new InvalidDataException("Invalid RGB channel sequence.");
+  if(!DofLedMapping.IsValid(p.Arrangement))throw new InvalidDataException("Invalid case-sensitive DOF LED arrangement: "+p.Arrangement);
+  if(selected<3){
+   for(int i=0;i<3;i++){
+    var seg=ports[i];
+    if(seg.Count==0)continue;
+    if(seg.Width*seg.Height!=seg.Count||seg.Height!=ports[0].Height)
+     throw new InvalidDataException("Matrix port "+(i+1)+" has inconsistent dimensions.");
+    if(seg.Order!=p.Order||seg.Arrangement!=p.Arrangement)
+     throw new InvalidDataException("All physical segments of the logical DOF matrix must share RGB and direction.");
+   }
+  }
+ }
  void StartHardwareTest(){StartHardwareTest(false);}
  void StartHardwareTest(bool rgbTest){
-  ApplyInputs();ValidateAll();
+  ApplyInputs();ValidateSelectedPort();
   if(ports[selected].Count<=0)throw new InvalidDataException("Enable this port and set an LED count first.");
   if(tester!=null)StopHardwareTest();
   if(MessageBox.Show(this,"Connect exclusively to "+comPort.Text.Trim().ToUpperInvariant()+
@@ -586,6 +600,17 @@ public sealed class CabinetDesigner : Form {
     MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
   var p=ports[selected];
   int stride=Math.Max(1,ports.Max(x=>x.Count));
+  int[] walk=null;
+  if(selected<3){
+   // Test the user-selected physical output, but navigate it in the displayed
+   // global DOF matrix order. A non-contiguous port/arrangement is rejected.
+   var segments=ports.Take(3).ToArray();
+   int globalWidth=segments.Where(x=>x.Count>0).Sum(x=>x.Width);
+   int globalHeight=segments[0].Height;
+   int offset=segments.Take(selected).Sum(x=>x.Width);
+   int first=segments.Take(selected).Sum(x=>x.Count);
+   walk=DofLedMapping.PortWalk(globalWidth,globalHeight,offset,p.Width,first,p.Count,p.Arrangement);
+  }
   // The main studio is allowed to be connected. Transfer serial ownership before opening
   // a dedicated test link, then restore its connection when the test ends.
   bool wasConnected=false;
@@ -594,7 +619,7 @@ public sealed class CabinetDesigner : Form {
    restoreAfterTest=wasConnected;
    tester=new CabinetHardwareTest(comPort.Text.Trim().ToUpperInvariant(),selected,stride,p.Count,p.Order,
                                   selected==5?p.RingCount:0,selected==5&&!p.ParallelRings,
-                                  p.RingLeft,p.RingRight,rgbTest);
+                                  p.RingLeft,p.RingRight,rgbTest,walk);
    tester.Start();
   }catch{
    if(tester!=null){tester.Dispose();tester=null;}
