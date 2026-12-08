@@ -1,0 +1,42 @@
+name: Publish standalone preview
+on:
+  push:
+    branches: [external/matrix-studio]
+    paths:
+      - '.github/workflows/publish-standalone-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify tested runs and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          target='cf10deb656213676d297efebfb165f9ddd5f3be1'
+          tag='matrix-studio-v0.4.0-firmware-2.0.0-preview'
+          if gh release view "$tag" >/dev/null 2>&1; then echo 'Release exists; no changes'; exit 0; fi
+          for run in 48032249280 48032249147; do
+            test "$(gh run view "$run" --json conclusion --jq .conclusion)" = success
+            test "$(gh run view "$run" --json headSha --jq .headSha)" = "$target"
+          done
+          gh run download 48032249280 -n Teensy40-Standalone-2.0.0 -D firmware-package
+          gh run download 48032249147 -n MatrixStudio-win-x64 -D windows-package
+          test -f windows-package/MatrixStudio.exe
+          test -f windows-package/protocols/json-line.json
+          test -f windows-package/languages/sl.ini
+          hex="$(find firmware-package -type f -name firmware.hex -print -quit)"
+          test -n "$hex"
+          cp "$hex" Teensy40-Standalone-2.0.0.hex
+          mkdir -p windows-package/docs
+          cp release-notes/standalone-0.4.0.md windows-package/docs/Standalone-Quick-Start.md
+          (cd windows-package && zip -q -r ../MatrixStudio-0.4.0-win-x64.zip .)
+          sha256sum MatrixStudio-0.4.0-win-x64.zip Teensy40-Standalone-2.0.0.hex > SHA256SUMS.txt
+          gh release create "$tag" MatrixStudio-0.4.0-win-x64.zip Teensy40-Standalone-2.0.0.hex SHA256SUMS.txt --target "$target" --title 'Matrix Studio 0.4.0 + Teensy 4.0 Firmware 2.0.0 (preview)' --notes-file release-notes/standalone-0.4.0.md --prerelease --latest=false
