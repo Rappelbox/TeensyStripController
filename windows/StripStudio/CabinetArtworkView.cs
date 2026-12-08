@@ -33,6 +33,7 @@ public sealed class CabinetArtworkView : Control {
    R(651,602,155,40),R(651,642,155,44)} // F3 black
  };
  public int SelectedAssetIndex{get;private set;}
+ public bool IsTechnical{get{return artwork==null;}}
  public CabinetArtworkView(){
   SelectedAssetIndex=-1;
   SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|
@@ -64,7 +65,8 @@ public sealed class CabinetArtworkView : Control {
  public void ClearCustomImage(){
   if(artwork!=null){artwork.Dispose();artwork=null;}ImageFile=null;SelectedAssetIndex=-1;Invalidate();
  }
- RectangleF[] ActiveZones{get{return Zones[SelectedAssetIndex>=0?SelectedAssetIndex:0];}}
+ public void ShowTechnical(){ClearCustomImage();}
+ RectangleF[] ActiveZones{get{return artwork==null?CabinetTechnicalDrawing.Zones:Zones[SelectedAssetIndex>=0?SelectedAssetIndex:0];}}
  protected override void OnPaint(PaintEventArgs e){
   base.OnPaint(e);
   var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.HighQualityBicubic;
@@ -74,13 +76,14 @@ public sealed class CabinetArtworkView : Control {
   imageBox=new RectangleF((ClientSize.Width-iw*zoom)/2f,(ClientSize.Height-ih*zoom)/2f,iw*zoom,ih*zoom);
   if(artwork!=null)g.DrawImage(artwork,imageBox);
   else{
-   using(var font=new Font("Segoe UI",15,FontStyle.Bold))
-   using(var small=new Font("Segoe UI",11)){
-    g.DrawString("Cabinet artwork pack missing",font,Brushes.White,20,20);
-    g.DrawString("Extract the four PNG files into Assets\\Cabinets beside the EXE.",small,Brushes.LightGray,20,62);
-   }
+   var old=g.Transform;
+   try{
+    g.TranslateTransform(imageBox.X,imageBox.Y);
+    g.ScaleTransform(zoom,zoom);
+    CabinetTechnicalDrawing.Draw(g,Selected,hovered);
+   }finally{g.Transform=old;old.Dispose();}
+   return;
   }
-  if(artwork==null)return;
   // Highlight the exact same hotspot the user can click; no arbitrary floating number overlay.
   RectangleF original=ActiveZones[Selected];
   RectangleF current=new RectangleF(imageBox.X+original.X*zoom,imageBox.Y+original.Y*zoom,
@@ -98,7 +101,7 @@ public sealed class CabinetArtworkView : Control {
   }
  }
  int Hit(Point pt){
-  if(artwork==null||!imageBox.Contains(pt.X,pt.Y))return -1;
+  if(!imageBox.Contains(pt.X,pt.Y))return -1;
   float x=(pt.X-imageBox.X)/imageBox.Width*836f;
   float y=(pt.Y-imageBox.Y)/imageBox.Height*941f;
   for(int i=0;i<10;i++)if(ActiveZones[i].Contains(x,y))return i;
