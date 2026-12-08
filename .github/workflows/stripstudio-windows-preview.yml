@@ -3,7 +3,7 @@ name: Build and release Strip Studio 0.2.1 preview
 on:
   push:
     branches:
-      - feature/effect-engine-0.2.1-20261128
+      - feature/effect-engine-0.2.0-20261128
     paths:
       - 'windows/StripStudio/**'
       - '.github/workflows/stripstudio-windows-preview.yml'
@@ -134,7 +134,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish prerelease on verified feature commit
-        if: github.ref == 'refs/heads/feature/effect-engine-0.2.1-20261128'
+        if: github.ref == 'refs/heads/feature/effect-engine-0.2.0-20261128'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
