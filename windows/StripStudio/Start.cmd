@@ -9,7 +9,7 @@ if not exist "%compiler%" (
  pause
  exit /b 1
 )
-"%compiler%" /nologo /target:winexe /optimize+ /platform:anycpu /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /out:StripStudio.build.exe StripStudio.cs EffectEngine.cs CabinetDesigner.cs CabinetHardwareTest.cs CabinetArtworkView.cs
+"%compiler%" /nologo /target:winexe /optimize+ /platform:anycpu /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /out:StripStudio.build.exe StripStudio.cs EffectEngine.cs CabinetDesigner.cs CabinetHardwareTest.cs CabinetArtworkView.cs DofLedMapping.cs
 if errorlevel 1 goto failed
 move /y StripStudio.build.exe StripStudio-0.2.0.exe >nul
 if errorlevel 1 goto failed
