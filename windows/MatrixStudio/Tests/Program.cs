@@ -159,6 +159,14 @@ Check(incoming?.Text=="ČAS","JSON serial input UTF8");
 decoder=new InputDecoder(InputDefinition.Load("{\"format\":\"teensy-led\",\"colorOrder\":\"GRB\"}"),MatrixProfile.Small);
 incoming=null;var replies=new List<byte>();foreach(byte v in new byte[]{(byte)'L',1,192,(byte)'F',0,0,0,1,0,255,0,(byte)'O'})decoder.Feed(v,x=>incoming=x,x=>replies.AddRange(x));
 Check(incoming?.Pixels?[0]==red&&replies.SequenceEqual(new byte[]{65,65,65}),"legacy serial frame and ACK");
+using var v2Mock=new Fake([2,0,65,2,0,65,65,65,65,65,65,65]);Check(new Protocol(v2Mock).Initialize()=="2.0","firmware 2.0 handshake");
+decoder=new InputDecoder(InputDefinition.Load("{\"format\":\"rgb-frame\",\"syncHex\":\"AAAA55\"}"),MatrixProfile.Small);incoming=null;
+foreach(byte v in new byte[]{170,170,170,85}.Concat(Enumerable.Repeat((byte)77,448*3)))decoder.Feed(v,x=>incoming=x);
+Check(incoming?.Pixels?[0]==new Rgb(77,77,77),"overlapping raw frame sync");
+decoder=new InputDecoder(InputDefinition.Load("{\"format\":\"teensy-led\"}"),MatrixProfile.Small);replies.Clear();incoming=null;
+foreach(byte v in new byte[]{(byte)'R',0,0,255,255,(byte)'O'})decoder.Feed(v,x=>incoming=x,x=>replies.AddRange(x));
+Check(incoming==null&&replies.SequenceEqual(new byte[]{78}),"oversize legacy packet discarded");
+decoder.ResetPartial();decoder.Feed((byte)'O',x=>incoming=x,x=>replies.AddRange(x));Check(incoming?.Pixels?.Length==448,"legacy parser resynchronizes after timeout");
 Console.WriteLine("OK_MATRIX_STUDIO_CORE_TESTS");
 sealed class Fake(byte[] responses):ITransport
 {

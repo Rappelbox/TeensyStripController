@@ -135,8 +135,8 @@ sealed partial class MainWindow : Window
         // Compact preview on short displays; tab headers and stop stay visible.
         SizeChanged+=(_,_)=>image.Height=Math.Clamp(ActualHeight-620,42,128);
         foreach(var field in new[]{primary,secondary,background,background2})field.ToolTip="#RRGGBB";
-        start.Click+=(_,_)=>{sceneBackgroundOnly=false;textRunning=true;startTime=clock.Elapsed.TotalSeconds;modes.SelectedIndex=8;};
-        stopText.Click+=(_,_)=>{if(player.Active)StopPlaylist();else{textRunning=false;modes.SelectedIndex=0;}};
+        start.Click+=(_,_)=>{inputMuted=false;sceneBackgroundOnly=false;textRunning=true;startTime=clock.Elapsed.TotalSeconds;modes.SelectedIndex=8;};
+        stopText.Click+=(_,_)=>{inputMuted=true;if(player.Active)StopPlaylist();else{textRunning=false;modes.SelectedIndex=0;}};
         modes.SelectionChanged+=(_,_)=>{if(loadingLanguage||applyingScene)return;if(modes.SelectedIndex==8)sceneBackgroundOnly=false;else if(modes.SelectedIndex==9)sceneBackgroundOnly=true;if(modes.SelectedIndex==8&&!textRunning){textRunning=true;startTime=clock.Elapsed.TotalSeconds;}else if(modes.SelectedIndex>=0&&modes.SelectedIndex!=8)textRunning=false;};
         profiles.SelectionChanged+=(_,_)=>ChangeProfile();wiringModes.SelectionChanged+=(_,_)=>ChangeProfile();rotateMiddle.Checked+=(_,_)=>ChangeProfile();rotateMiddle.Unchecked+=(_,_)=>ChangeProfile();
         AddLanguage("en","English");AddLanguage("de","Deutsch");AddLanguage("sl","Slovenščina");
@@ -221,6 +221,7 @@ sealed partial class MainWindow : Window
     internal static void SelfTest()
     {
         var window=new MainWindow(true);
+        if(window.definitions.Count!=5)throw new Exception("Missing input protocol profiles");
         if(window.tabs.Items.Count!=5||window.tabs.SelectedIndex!=0)throw new Exception("Tab navigation");
         if(window.connect.Parent is not StackPanel header||!header.Children.Contains(window.connect)||header.Children.IndexOf(window.connect)!=header.Children.Count-1||window.connect.HorizontalAlignment!=HorizontalAlignment.Center)throw new Exception("Global centered connection");
         foreach(var language in new[]{0,1,2})
@@ -281,13 +282,14 @@ sealed partial class MainWindow : Window
         if(loadingLanguage||session!=null||inputSession!=null)return;
         var selected=profiles.SelectedIndex==1?MatrixProfile.Large:MatrixProfile.Small;
         profile=selected with{Columns=wiringModes.SelectedIndex!=1,RotateMiddle=selected.Ports==3&&rotateMiddle.IsChecked==true};
-        rotateMiddle.IsEnabled=profile.Ports==3;
+        UpdateProfileLock();
         size.Maximum=profile.Height;mask=null;
         RefreshFonts();
         lastOutput=transitionFrom=null;
         bitmap=new WriteableBitmap(profile.Width,profile.Height,96,96,PixelFormats.Bgr32,null);image.Source=bitmap;
         UpdateWiring();
     }
+    void UpdateProfileLock(){bool unlocked=session==null&&inputSession==null;profiles.IsEnabled=wiringModes.IsEnabled=unlocked;rotateMiddle.IsEnabled=unlocked&&profile.Ports==3;}
     void UpdateWiring()
     {
         wiring.Text=$"{profile.Width} × {profile.Height} | {profile.Count} LED | "+T(profile.Ports==3?"Ports123":"Port1")+" | "+T(profile.Columns?"Columns":"Rows");
@@ -352,7 +354,7 @@ sealed partial class MainWindow : Window
         refresh.Content=T("Refresh");connect.Content=T(session==null?"Connect":"Disconnect");
         modes.ToolTip=T("Test");
         status.Text=T(session==null?"Offline":ready?"Online":"Connecting");
-        loadingLanguage=false;ChangeProfile();UpdateMetrics();TranslatePlaylist();
+        loadingLanguage=false;ChangeProfile();UpdateMetrics();TranslatePlaylist();inputConnect.Content=T(inputSession==null?"InputConnect":"InputDisconnect");
     }
     void RefreshPorts()
     {
@@ -373,7 +375,7 @@ sealed partial class MainWindow : Window
         session=s;
         try { await s.Completion;status.Text=T("Offline"); }
         catch(Exception ex){status.Text=T("Error")+": "+ex.Message;}
-        finally {session=null;ready=false;ports.IsEnabled=true;refresh.IsEnabled=true;profiles.IsEnabled=wiringModes.IsEnabled=true;rotateMiddle.IsEnabled=profile.Ports==3;connect.Content=T("Connect");connect.IsEnabled=true;}
+        finally {session=null;ready=false;ports.IsEnabled=true;refresh.IsEnabled=true;UpdateProfileLock();connect.Content=T("Connect");connect.IsEnabled=true;}
     }
     void RenderFrame()
     {

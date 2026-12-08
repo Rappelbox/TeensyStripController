@@ -29,16 +29,16 @@ public sealed record InputFrame(string? Text,Rgb[]? Pixels);
 public sealed class InputDecoder
 {
     readonly InputDefinition d;readonly MatrixProfile profile;
-    readonly List<byte> buffer=[];readonly byte[] sync;bool overflow;int synced;bool inFrame;
+    readonly List<byte> buffer=[];readonly byte[] sync;readonly int[] prefixTable;bool overflow;int synced;bool inFrame;bool discardLegacy;
     int stride=512;readonly Rgb[] physical=new Rgb[5120];byte command;int expected;bool expanded;
-    public InputDecoder(InputDefinition definition,MatrixProfile matrix){d=definition;profile=matrix;sync=Convert.FromHexString(d.SyncHex);inFrame=sync.Length==0;}
+    public InputDecoder(InputDefinition definition,MatrixProfile matrix){d=definition;profile=matrix;sync=Convert.FromHexString(d.SyncHex);prefixTable=new int[sync.Length];for(int i=1,j=0;i<sync.Length;i++){while(j>0&&sync[i]!=sync[j])j=prefixTable[j-1];if(sync[i]==sync[j])j++;prefixTable[i]=j;}inFrame=sync.Length==0;}
     Rgb DecodeColor(byte r,byte g,byte b){byte[] v=[r,g,b];return new(v[d.ColorOrder.IndexOf('R')],v[d.ColorOrder.IndexOf('G')],v[d.ColorOrder.IndexOf('B')]);}
     public void Feed(byte value,Action<InputFrame> publish,Action<byte[]>? reply=null)
     {
         if(d.Format=="teensy-led"){Legacy(value,publish,reply);return;}
         if(d.Format=="rgb-frame")
         {
-            if(!inFrame){if(value==sync[synced])synced++;else synced=value==sync[0]?1:0;if(synced==sync.Length){inFrame=true;synced=0;}return;}
+            if(!inFrame){while(synced>0&&value!=sync[synced])synced=prefixTable[synced-1];if(value==sync[synced])synced++;if(synced==sync.Length){inFrame=true;synced=0;}return;}
             buffer.Add(value);
             if(buffer.Count==profile.Count*3){var pixels=new Rgb[profile.Count];for(int i=0;i<pixels.Length;i++)pixels[i]=DecodeColor(buffer[3*i],buffer[3*i+1],buffer[3*i+2]);buffer.Clear();inFrame=sync.Length==0;publish(new(null,pixels));}
             return;
@@ -53,11 +53,12 @@ public sealed class InputDecoder
             if(s.Length>512)s=s[..512];if(s.Length>0)publish(new(s,null));
         }catch(Exception e) when(e is DecoderFallbackException or JsonException){}finally{buffer.Clear();}
     }
-    public void ResetPartial(){buffer.Clear();command=0;expected=0;expanded=false;overflow=false;synced=0;inFrame=sync.Length==0;}
+    public void ResetPartial(){discardLegacy=false;buffer.Clear();command=0;expected=0;expanded=false;overflow=false;synced=0;inFrame=sync.Length==0;}
     void Legacy(byte value,Action<InputFrame> publish,Action<byte[]>? reply)
     {
+        if(discardLegacy)return;
         if(command==0){command=value;expanded=false;expected=value switch{(byte)'L'=>2,(byte)'R'=>4,(byte)'F'=>7,_=>0};if(expected==0)Execute(publish,reply);return;}
-        buffer.Add(value);if(!expanded&&command=='R'&&buffer.Count==4){expanded=true;int count=buffer[2]*256+buffer[3];if(count>5120){reply?.Invoke([(byte)'N']);ResetPartial();return;}expected+=count*3;}
+        buffer.Add(value);if(!expanded&&command=='R'&&buffer.Count==4){expanded=true;int count=buffer[2]*256+buffer[3];if(count>5120){reply?.Invoke([(byte)'N']);ResetPartial();discardLegacy=true;return;}expected+=count*3;}
         if(buffer.Count==expected)Execute(publish,reply);
     }
     void Execute(Action<InputFrame> publish,Action<byte[]>? reply)

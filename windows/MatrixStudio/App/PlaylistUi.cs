@@ -213,7 +213,7 @@ sealed partial class MainWindow
         if(d.ShowDialog(this)!=true)return;
         if(new FileInfo(d.FileName).Length>ConfigurationCodec.MaxBytes)throw new InvalidDataException(T("ConfigError"));
         var c=ConfigurationCodec.Decode(File.ReadAllText(d.FileName,new UTF8Encoding(false,true)));
-        if(c.Device!=null&&session!=null)throw new InvalidOperationException(T("DisconnectFirst"));
+        if(c.Device!=null&&(session!=null||inputSession!=null))throw new InvalidOperationException(T("DisconnectFirst"));
         if(c.Kind!="preset"&&entries.Count>0&&MessageBox.Show(this,T("ConfirmReplace"),Title,MessageBoxButton.YesNo)!=MessageBoxResult.Yes)return;
         StopPlaylist();
         if(c.Device is {} device){profiles.SelectedIndex=device.Matrix;wiringModes.SelectedIndex=device.Columns?0:1;rotateMiddle.IsChecked=device.RotateMiddle;orders.SelectedItem=device.Order;}

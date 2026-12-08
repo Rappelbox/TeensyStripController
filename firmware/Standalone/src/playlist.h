@@ -3,6 +3,7 @@
 #include <stddef.h>
 #include <math.h>
 #include <string.h>
+#include <stdlib.h>
 namespace tms {
 constexpr uint32_t MaxPackage=128*1024;
 constexpr int MaxScenes=100, MaxPixels=1536;
@@ -78,6 +79,12 @@ inline void render(const Program&p,unsigned index,uint32_t ms,RGB*out){
   out[y*w+x]=RGB{uint8_t(c.r*s[11]/100),uint8_t(c.g*s[11]/100),uint8_t(c.b*s[11]/100)};
  }
 }
+struct Takeover {
+ static constexpr uint32_t QuietMs=2000;
+ bool active=false;uint32_t last=0;
+ void touch(uint32_t now){active=true;last=now;}
+ bool expire(uint32_t now){if(active&&uint32_t(now-last)>=QuietMs){active=false;return true;}return false;}
+};
 struct Player {
  Program program;uint8_t order[MaxScenes]{},pos=0;bool running=false;uint32_t elapsed=0,transition=0,last=0;
  RGB frame[MaxPixels]{},previous[MaxPixels]{};

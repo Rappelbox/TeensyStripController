@@ -31,6 +31,7 @@ sealed class InputSession
 sealed partial class MainWindow
 {
     InputSession? inputSession;
+    bool inputMuted;
     readonly ComboBox inputPorts=new(),inputDefinitions=new();
     readonly Button inputConnect=new(),inputRefresh=new(),inputLoad=new();
     readonly TextBlock inputState=new(){TextAlignment=TextAlignment.Center,TextWrapping=TextWrapping.Wrap};
@@ -43,12 +44,13 @@ sealed partial class MainWindow
         var p=new StackPanel();p.Children.Add(Heading("InputSection"));p.Children.Add(Heading("InputHelp"));
         var row=Columns(2);var l=new StackPanel();Field(l,"InputPort",inputPorts);l.Children.Add(inputRefresh);Put(row,l,0);
         var rr=new StackPanel();Field(rr,"InputProtocol",inputDefinitions);rr.Children.Add(inputLoad);Put(row,rr,1);p.Children.Add(row);
-        inputConnect.Margin=new Thickness(0,20,0,20);p.Children.Add(inputConnect);p.Children.Add(inputState);page.Children.Add(Card(p,20));
+        inputConnect.Margin=new Thickness(0,20,0,20);p.Children.Add(inputConnect);
+        var mute=ActionButton("ResumeInput",()=>inputMuted=false);mute.Margin=new Thickness(0,0,0,20);p.Children.Add(mute);p.Children.Add(inputState);page.Children.Add(Card(p,20));
         playlistButtons[inputConnect]="InputConnect";playlistButtons[inputRefresh]="Refresh";playlistButtons[inputLoad]="ReloadProtocols";
         inputRefresh.Click+=(_,_)=>RefreshInputPorts();inputLoad.Click+=(_,_)=>Guard(LoadProtocols);
         inputConnect.Click+=(_,_)=>ToggleInput();
         if(!Directory.Exists(ProtocolFolder))return;
-        LoadProtocols();
+        try{LoadProtocols();}catch(Exception e){inputState.Text=e.Message;}
     }
     static string ProtocolFolder=>Path.Combine(AppContext.BaseDirectory,"protocols");
     void LoadProtocols()
@@ -65,13 +67,13 @@ sealed partial class MainWindow
         if(inputSession is {} active){active.Stop();return;}
         if(inputPorts.SelectedItem is not string port||inputDefinitions.SelectedIndex<0){inputState.Text=T("SelectPort");return;}
         if(deviceBusy||(session!=null&&string.Equals(port,ports.SelectedItem as string,StringComparison.OrdinalIgnoreCase))){inputState.Text=T("InputPortConflict");return;}
-        var s=new InputSession(port,definitions[inputDefinitions.SelectedIndex],profile);inputSession=s;
+        var s=new InputSession(port,definitions[inputDefinitions.SelectedIndex],profile);inputSession=s;inputMuted=false;UpdateProfileLock();
         inputPorts.IsEnabled=inputDefinitions.IsEnabled=inputRefresh.IsEnabled=inputLoad.IsEnabled=false;
         inputConnect.Content=T("InputDisconnect");
         try{await s.Completion;inputState.Text=T("Offline");}catch(Exception e){inputState.Text=T("Error")+": "+e.Message;}
-        finally{inputSession=null;inputPorts.IsEnabled=inputDefinitions.IsEnabled=inputRefresh.IsEnabled=inputLoad.IsEnabled=true;inputConnect.Content=T("InputConnect");}
+        finally{inputSession=null;UpdateProfileLock();inputPorts.IsEnabled=inputDefinitions.IsEnabled=inputRefresh.IsEnabled=inputLoad.IsEnabled=true;inputConnect.Content=T("InputConnect");}
     }
-    InputFrame? ExternalFrame()=>inputSession?.Current();
+    InputFrame? ExternalFrame()=>inputMuted?null:inputSession?.Current();
     Rgb[] ExternalText(string text,double now)
     {
         if(externalMask==null||text!=externalText){externalText=text;externalSince=now;externalMask=FontCatalog.Build("Pixel 5x8",text,1);}
