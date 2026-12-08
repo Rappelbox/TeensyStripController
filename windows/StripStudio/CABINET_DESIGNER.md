@@ -167,3 +167,53 @@ Example XML: `windows/StripStudio/examples/cabinet-HD96x16.example.xml`.
 7. Test a rendered matrix effect and moving LED with actual Teensy hardware to confirm physical orientation for the installed panels.
 
 **Test status:** Source-level logic and the 96×16 column-first address arithmetic have been checked. Windows compile, DOF runtime XML loading and physical wiring still require end-to-end testing.
+
+## Portable cabinet setup wizard — 7 tasks (December 2026)
+
+A new **GGS | Cabinet Setup Assistant** opens in its **own window** at application startup by default. The checkbox **Show assistant when Strip Studio starts** is fixed to the **bottom left** of that window. Uncheck it to disable future automatic launches. The user can reopen it from either the main toolbar or **Port layout → Setup assistant** at any time.
+
+The wizard provides seven guided entry points:
+
+1. **Import cabinet.xml** — choose any existing DOF XML cabinet file; load it in the Cabinet Configurator and detect a Teensy output controller, logical HD matrix, numbered ports and rings. If the file contains only non-Teensy devices, it is still loaded and can be extended with a new Teensy output without changing other devices.
+2. **Create cabinet.xml** — open a new 10-port configuration in the interactive designer; save the DOF file when complete.
+3. **Configure HD matrix** — select the 96×16 (3×32×16) DOF logical matrix preset and focus physical port 1; ports 1–3 are sections of one DOF matrix.
+4. **Configure playfield LEDs** — open physical port 4, with port 5 accessible from the numbered cabinet artwork.
+5. **Configure speaker rings** — focus physical port 6 with serial/parallel topology, independent directions for serial rings, and 48/57/60/custom LEDs.
+6. **Hardware port test** — open port configuration and its manual, low-brightness LED + RGB order test buttons. The test only starts after the user's explicit confirmation; Studio's existing COM connection is temporarily released and restored.
+7. **Validate and export** — open the editor with its Validate, DOF XML export and Studio profile export commands.
+
+### DOF XML and Studio profile
+Import detects and pre-populates the cabinet editor. For existing Teensy definitions the program additionally asks whether to apply the imported layout as the **Studio profile**, explicitly warning that this replaces the previous local profile. If accepted, a timestamped backup is created before the portable profile is replaced; if declined, the current Studio settings remain unchanged. Unsupported/import-ambiguous layouts remain in the editor for manual review and are not silently accepted as a Studio profile.
+
+### Portable Windows 10 and 11 directory layout
+No installer, registry, AppData, administrator permissions or services are required. Extract the application to a writable folder and run `Start.cmd` to compile the Windows EXE, or run the compiled EXE after building. `Start.cmd` includes the new `PortableStorage.cs` and `CabinetSetupWizard.cs`.
+
+```text
+StripStudio-0.2.0.exe
+Start.cmd
+Settings/
+    wizard-settings.xml
+Configurations/
+    Profiles/
+        profile.xml
+    Cabinets/
+        cabinet.xml (when saved here)
+Effects/
+Assets/
+    Cabinets/
+        (four F1/F3 artwork PNGs)
+```
+
+On first launch the existing `profile.xml` in the old application directory is copied into `Configurations/Profiles/profile.xml` when needed. The legacy file is not deleted. The assistant preference is portable and remains attached to this installation.
+
+### Wizard regression tests
+1. Clean extraction: start application; separate wizard window appears, checkbox at bottom left checked.
+2. Uncheck startup checkbox; restart EXE; wizard does not appear automatically. Toolbar button must still open it.
+3. Import existing DOF XML; verify matrix 96×16 maps to one toy and physical ports 1–3, ring topology, and other controllers are preserved.
+4. Confirm main profile import; verify old profile is backed up and new file is under `Configurations/Profiles`. Decline import; ensure current Studio layout remains unchanged.
+5. Import a DOF XML without a Teensy controller, then add a Teensy without deleting the other devices.
+6. Test each of seven entry points; no hardware test should start automatically.
+7. Validate portable operation when the folder is moved to another Windows 10/11 machine.
+8. Test absence of the separate F1/F3 artwork pack: app remains functional and explains the missing assets.
+
+**Current validation:** source changes and static code checks; a Windows compiler/runtime test is still required before merging the draft PR.
