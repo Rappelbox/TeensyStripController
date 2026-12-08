@@ -105,9 +105,18 @@ jobs:
           $artFiles = @('hohlkehle_weiss_F1_Dark_Metal_Blue.png','hohlkehle_schwarz_F1_Dark_Metal_Blue.png','hohlkehle_weiss_F3_Graphite_Amber.png','hohlkehle_schwarz_F3_Graphite_Amber.png')
           $present = @($artFiles | Where-Object { Test-Path "$dest/Assets/Cabinets/$_" })
           Write-Host "F1/F3 artwork: $($present.Count) / 4 files available for release"
-          if ($present.Count -ne 4) {
-            Write-Host "The source repository contains no complete F1/F3 graphics set. Technical fallback is packaged; artwork must be attached separately."
+          if ($present.Count -ne 4) { throw 'Refusing incomplete release: four original F1/F3 PNGs are required.' }
+          $artSha256 = @{
+            'hohlkehle_weiss_F1_Dark_Metal_Blue.png' = '14d325de52b9a52b1cf52dce4f871826c542de343b6a1739c2bf2fa65484a35d'
+            'hohlkehle_schwarz_F1_Dark_Metal_Blue.png' = 'ff51f069163e596d23e3b9d484d340a1e03a7abb5d38fae607c7012fe3f4c3ec'
+            'hohlkehle_weiss_F3_Graphite_Amber.png' = 'b7a74099c5393c33801823ccecc268688ce9c03c102f5123852a5cc597735517'
+            'hohlkehle_schwarz_F3_Graphite_Amber.png' = 'd4e8c481786d1ab45d3ef33a17837be08044d7a8d24864f56ebd01c7e468be15'
           }
+          foreach ($n in $artFiles) {
+            $actual = (Get-FileHash "$dest/Assets/Cabinets/$n" -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $artSha256[$n]) { throw "Original PNG checksum mismatch: $n" }
+          }
+          Write-Host 'OK_F1_F3_4_ORIGINAL_PNG_SHA256_MATCH'
           @'
           GGS Teensy Strip Studio 0.2.1 - Windows portable preview
           Unzip into any writable folder and launch StripStudio-0.2.1.exe.
@@ -115,7 +124,7 @@ jobs:
           Settings and profiles are stored inside the extracted application folder.
 
           Technical cabinet view is built in and all ports 1-10 are clickable.
-          F1/F3 artwork, if packaged, is in Assets\Cabinets.
+          All four F1/F3 original PNGs are included in Assets\Cabinets.
           When original PNGs are missing, use the built-in Technical view.
 
           This is a preliminary development release: DOF and hardware tests pending.
@@ -142,6 +151,6 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $sha = $env:GITHUB_SHA.Substring(0,8)
           $tag = "stripstudio-v0.2.1-preview-$sha"
-          $notes = "Portable Windows 10/11 preview built from feature branch at commit $env:GITHUB_SHA. Includes setup assistant, DOF cabinet import/export and 10-port tester. Preview only: hardware and DOF runtime verification outstanding. A built-in technical view is always available. Four original F1/F3 PNGs are included only when present in Assets/Cabinets at build time."
+          $notes = "Portable Windows 10/11 preview built from feature branch at commit $env:GITHUB_SHA. Includes setup assistant, DOF cabinet import/export and 10-port tester. Preview only: hardware and DOF runtime verification outstanding. Includes built-in technical fallback and four verified original F1/F3 PNGs in the portable ZIP."
           gh release create $tag 'dist/StripStudio-0.2.1-preview-win10-win11.zip' 'dist/SHA256.txt' --target "$env:GITHUB_SHA" --title "Teensy Strip Studio 0.2.1 Preview ($sha)" --notes "$notes" --prerelease
           if ($LASTEXITCODE -ne 0) { throw "GitHub release creation failed ($LASTEXITCODE)." }

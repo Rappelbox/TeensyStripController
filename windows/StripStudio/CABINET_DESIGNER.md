@@ -107,7 +107,7 @@ The Cabinet Configurator now uses `CabinetArtworkView.cs`. Four individually sel
 
 The approved images have three matrix modules side by side at the **upper end of the playfield**, not inside the backbox. Port 7 represents **rear-facing Backbox strips**, not visible to the player. Ports 7 and 8 continue to be separate.
 
-**Artwork distribution:** The four PNG images are provided in the separate `Teensy_Cabinet_Artwork_Pack_F1_F3.zip` asset archive delivered alongside this development update. They are not stored as binary files in the GitHub source branch. Extract directly into the `windows/StripStudio` application folder so these files exist:
+**Artwork distribution:** The four PNG images are provided in the separate `Teensy_Cabinet_Artwork_Pack_F1_F3.zip` asset archive delivered alongside this development update. As of 0.2.1, the four exact 836×941 original PNGs are committed in the GitHub feature branch and included in the portable GitHub release ZIP. Extract directly into the `windows/StripStudio` application folder so these files exist:
 - `Assets/Cabinets/hohlkehle_weiss_F1_Dark_Metal_Blue.png`
 - `Assets/Cabinets/hohlkehle_schwarz_F1_Dark_Metal_Blue.png`
 - `Assets/Cabinets/hohlkehle_weiss_F3_Graphite_Amber.png`
@@ -217,3 +217,12 @@ On first launch the existing `profile.xml` in the old application directory is c
 8. Test absence of the separate F1/F3 artwork pack: app remains functional and explains the missing assets.
 
 **Current validation:** source changes and static code checks; a Windows compiler/runtime test is still required before merging the draft PR.
+
+## 0.2.1 built-in fallback and complete artwork release (2026-12-08)
+
+- The four approved full-resolution F1/F3 images are **tracked in the feature branch** at `windows/StripStudio/Assets/Cabinets/` and **must** be included in the portable prerelease.
+- The image selection contains a fifth **Technical (built-in)** view. This is native GDI+ vector artwork, remains usable when every PNG is missing, and has ten precisely defined clickable regions. Clicking a region selects the port and brings its editable properties into focus.
+- If a selected PNG cannot be found or loaded, the image view **automatically switches to the technical drawing**; manual switching is always available.
+- The Windows release workflow verifies the four source-image SHA256 values and fails before publishing if any image is missing or different.
+- `Start.cmd` builds `CabinetTechnicalDrawing.cs` and creates `StripStudio-0.2.1.exe`.
+- GitHub Actions compiles and smoke-tests the technical view. The complete portable archive can be unpacked in a writable Windows 10/11 folder without installation.

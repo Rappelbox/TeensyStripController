@@ -107,7 +107,7 @@ class Studio:Form {
  void Field(string name,bool read){grid.Columns.Add(new DataGridViewTextBoxColumn{Name=name,HeaderText=name,DataPropertyName=name,ReadOnly=read});}
  public Studio(){
   PortableStorage.Initialize();
-  Text="GGS | Teensy Strip Studio 0.2.0";Width=1190;Height=690;MinimumSize=new Size(850,580);Font=new Font("Segoe UI",9);
+  Text="GGS | Teensy Strip Studio 0.2.1";Width=1190;Height=690;MinimumSize=new Size(850,580);Font=new Font("Segoe UI",9);
   var outer=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=3,ColumnCount=1};Controls.Add(outer);
   outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));outer.RowStyles.Add(new RowStyle(SizeType.Percent,100));outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
   var top=Bar();outer.Controls.Add(top,0,0);LabelAt(top,"USB serial");Combo(top,com,new string[0],95);Btn(top,"Refresh",RefreshPorts);conn=Btn(top,"Connect",Connect);
