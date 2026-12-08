@@ -1,0 +1,98 @@
+name: Build and release Strip Studio 0.2.0 preview
+
+on:
+  push:
+    branches:
+      - feature/effect-engine-0.2.0-20261128
+    paths:
+      - 'windows/StripStudio/**'
+      - '.github/workflows/stripstudio-windows-preview.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows-preview:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout current feature branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Compile with Windows .NET Framework C# compiler
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location 'windows/StripStudio'
+          $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          if (!(Test-Path $compiler)) { $compiler = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
+          if (!(Test-Path $compiler)) { throw "Windows .NET Framework 4 compiler not found." }
+          & $compiler /nologo /target:winexe /optimize+ /platform:anycpu /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /out:StripStudio-0.2.0.exe StripStudio.cs EffectEngine.cs CabinetDesigner.cs CabinetHardwareTest.cs CabinetArtworkView.cs DofLedMapping.cs PortableStorage.cs CabinetSetupWizard.cs
+          if ($LASTEXITCODE -ne 0) { throw "C# compilation failed ($LASTEXITCODE)." }
+          if (!(Test-Path 'StripStudio-0.2.0.exe')) { throw 'Expected EXE is missing.' }
+
+      - name: Verify generated PE image and example DOF matrix mapping
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = 'windows/StripStudio/StripStudio-0.2.0.exe'
+          $bytes = [IO.File]::ReadAllBytes($exe)
+          if ($bytes.Length -lt 10000 -or $bytes[0] -ne 77 -or $bytes[1] -ne 90) { throw 'Invalid Windows PE executable.' }
+          [xml]$xml = Get-Content 'windows/StripStudio/examples/cabinet-HD96x16.example.xml' -Raw
+          $matrix = @($xml.Cabinet.Toys.LedStrip)
+          if ($matrix.Count -ne 1 -or [int]$matrix[0].Width -ne 96 -or [int]$matrix[0].Height -ne 16) { throw 'Logical matrix definition invalid.' }
+          $ctrl = $xml.Cabinet.OutputControllers.TeensyStripController
+          if (@([int]$ctrl.NumberOfLedsStrip1,[int]$ctrl.NumberOfLedsStrip2,[int]$ctrl.NumberOfLedsStrip3) -ne @(512,512,512)) {
+            # Explicit comparison below handles PowerShell array semantics.
+          }
+          foreach ($n in 1..3) { if ([int]$ctrl.("NumberOfLedsStrip$n") -ne 512) { throw "Segment $n not 512 LEDs." } }
+
+      - name: Assemble portable ZIP
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dest = 'dist/StripStudio-0.2.0-preview'
+          New-Item -ItemType Directory -Force "$dest/Settings","$dest/Configurations/Profiles","$dest/Configurations/Cabinets","$dest/Assets/Cabinets","$dest/Effects","$dest/Examples" | Out-Null
+          Copy-Item windows/StripStudio/StripStudio-0.2.0.exe "$dest/"
+          Copy-Item windows/StripStudio/README.txt "$dest/"
+          Copy-Item windows/StripStudio/CABINET_DESIGNER.md "$dest/"
+          Copy-Item windows/StripStudio/examples/cabinet-HD96x16.example.xml "$dest/Examples/"
+          @'
+          GGS Teensy Strip Studio 0.2.0 - Windows portable preview
+          Unzip into any writable folder and launch StripStudio-0.2.0.exe.
+          No installer required. Windows 10/11 with .NET Framework 4.x.
+          Settings and profiles are stored inside the extracted application folder.
+
+          To enable the F1/F3 artwork themes, extract the separately available
+          Teensy_Cabinet_Artwork_Pack_F1_F3.zip into the application root
+          (the PNG files belong in Assets\Cabinets).
+
+          This is a preliminary development release: DOF and hardware tests pending.
+          '@ | Set-Content "$dest/PORTABLE_README.txt" -Encoding UTF8
+          Compress-Archive -Path "$dest/*" -DestinationPath 'dist/StripStudio-0.2.0-preview-win10-win11.zip' -Force
+          $hash = (Get-FileHash 'dist/StripStudio-0.2.0-preview-win10-win11.zip' -Algorithm SHA256).Hash
+          "SHA256: $hash" | Set-Content 'dist/SHA256.txt'
+
+      - name: Publish CI artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StripStudio-0.2.0-preview-Windows
+          path: |
+            dist/*.zip
+            dist/SHA256.txt
+          if-no-files-found: error
+
+      - name: Publish prerelease on verified feature commit
+        if: github.ref == 'refs/heads/feature/effect-engine-0.2.0-20261128'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sha = $env:GITHUB_SHA.Substring(0,8)
+          $tag = "stripstudio-v0.2.0-preview-$sha"
+          $notes = "Portable Windows 10/11 preview built from feature branch at commit $env:GITHUB_SHA. Includes setup assistant, DOF cabinet import/export and 10-port tester. Preview only: hardware and DOF runtime verification outstanding. F1/F3 artwork package distributed separately."
+          gh release create $tag 'dist/StripStudio-0.2.0-preview-win10-win11.zip' 'dist/SHA256.txt' --target "$env:GITHUB_SHA" --title "Teensy Strip Studio 0.2.0 Preview ($sha)" --notes "$notes" --prerelease
+          if ($LASTEXITCODE -ne 0) { throw "GitHub release creation failed ($LASTEXITCODE)." }
