@@ -8,16 +8,17 @@ public sealed class CabinetHardwareTest : IDisposable {
  readonly string comPort,order,leftDirection,rightDirection;
  readonly int selected,stride,count,ringCount;
  readonly bool serialRings,rgbTest;
+ readonly int[] walk;
  readonly Link link=new Link();
  readonly Timer timer=new Timer();
  byte[] packet;
  int frame;
  bool started;
  public CabinetHardwareTest(string comPort,int selected,int stride,int count,string order,
-                            int ringCount,bool serialRings,string leftDirection,string rightDirection,bool rgbTest){
+                            int ringCount,bool serialRings,string leftDirection,string rightDirection,bool rgbTest,int[] walk){
   this.comPort=comPort;this.selected=selected;this.stride=stride;this.count=count;
   this.order=order;this.ringCount=ringCount;this.serialRings=serialRings;
-  this.leftDirection=leftDirection;this.rightDirection=rightDirection;this.rgbTest=rgbTest;
+  this.leftDirection=leftDirection;this.rightDirection=rightDirection;this.rgbTest=rgbTest;this.walk=walk;
   timer.Interval=90;timer.Tick+=(s,e)=>NextFrame();
  }
  public void Start(){
@@ -37,6 +38,7 @@ public sealed class CabinetHardwareTest : IDisposable {
   try{
    Array.Clear(packet,5,packet.Length-5);
    int pixel=frame++%count;
+   if(walk!=null)pixel=walk[pixel];
    if(serialRings&&selected==5&&ringCount>0){
     int ring=pixel/ringCount;
     int pos=pixel%ringCount;
