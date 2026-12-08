@@ -69,14 +69,14 @@ public sealed class CabinetDesigner : Form {
   artworkArea.Controls.Add(imageHeader,0,0);
   var imageLabel=new Label{Text="Cabinet view",AutoSize=true,Margin=new Padding(6,10,8,2)};imageHeader.Controls.Add(imageLabel);
   cabinetArt.DropDownStyle=ComboBoxStyle.DropDownList;cabinetArt.Width=350;
-  cabinetArt.Items.AddRange(new object[]{"F1 – White studio","F1 – Black studio","F3 – White studio","F3 – Black studio","Custom image"});
+  cabinetArt.Items.AddRange(new object[]{"F1 – White studio","F1 – Black studio","F3 – White studio","F3 – Black studio","Technical (built-in)","Custom image"});
   imageHeader.Controls.Add(cabinetArt);
   artworkHint.AutoSize=true;artworkHint.ForeColor=Color.DarkSlateGray;artworkHint.Margin=new Padding(10,10,2,2);
   imageHeader.Controls.Add(artworkHint);
   cabinet.Dock=DockStyle.Fill;artworkArea.Controls.Add(cabinet,0,1);
   cabinet.OnPortClick=SelectPort;
   cabinetArt.SelectedIndexChanged+=(sender,args)=>{
-   if(cabinetArt.SelectedIndex<0||cabinetArt.SelectedIndex==4)return;
+   if(cabinetArt.SelectedIndex<0||cabinetArt.SelectedIndex==5)return;
    SelectArtwork(cabinetArt.SelectedIndex);
   };
   cabinetArt.SelectedIndex=0;
@@ -126,7 +126,7 @@ public sealed class CabinetDesigner : Form {
   var bar=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
   root.Controls.Add(bar,0,1);root.SetColumnSpan(bar,2);
   AddButton(bar,"Load custom drawing",LoadDrawing);
-  AddButton(bar,"Restore selected artwork",delegate{if(cabinetArt.SelectedIndex>=0&&cabinetArt.SelectedIndex<4)SelectArtwork(cabinetArt.SelectedIndex);});
+  AddButton(bar,"Restore selected artwork",delegate{if(cabinetArt.SelectedIndex>=0&&cabinetArt.SelectedIndex<5)SelectArtwork(cabinetArt.SelectedIndex);});
   AddButton(bar,"Open existing cabinet.xml",OpenXml);
   AddButton(bar,"Export / merge cabinet.xml",ExportXml);
   AddButton(bar,"Save Strip Studio profile",ExportStudioProfile);
@@ -182,18 +182,25 @@ public sealed class CabinetDesigner : Form {
  static void SetupCombo(ComboBox c,string[] values,int w){c.DropDownStyle=ComboBoxStyle.DropDownList;c.Width=w;c.Items.AddRange(values);if(c.Items.Count>0)c.SelectedIndex=0;}
  void AddButton(FlowLayoutPanel row,string title,Action action){var b=new Button{Text=title,AutoSize=true,Height=34};row.Controls.Add(b);b.Click+=(s,e)=>{try{action();}catch(Exception ex){MessageBox.Show(this,ex.Message,"Cabinet Configurator",MessageBoxButtons.OK,MessageBoxIcon.Warning);}};}
  void SelectArtwork(int index){
+  if(index==4){
+   cabinet.ShowTechnical();
+   artworkHint.Text="Built-in technical cabinet: all ten port zones remain clickable.";
+   artworkHint.ForeColor=Color.DarkGreen;
+   return;
+  }
   string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Assets","Cabinets");
   try{
    if(cabinet.LoadAsset(index,folder)){
     artworkHint.Text="Click a numbered port.";
     artworkHint.ForeColor=Color.DarkGreen;
    }else{
-    artworkHint.Text="Artwork missing: extract the Cabinet Artwork Pack into Assets\\Cabinets.";
+    artworkHint.Text="PNG missing: using the interactive technical fallback.";
     artworkHint.ForeColor=Color.DarkRed;
     cabinet.ClearCustomImage();
    }
   }catch(Exception ex){
-   artworkHint.Text="Cannot load image: "+ex.Message;
+   cabinet.ShowTechnical();
+   artworkHint.Text="PNG unreadable: technical fallback active ("+ex.Message+").";
    artworkHint.ForeColor=Color.DarkRed;
   }
  }
@@ -595,7 +602,7 @@ public sealed class CabinetDesigner : Form {
    using(var stream=File.OpenRead(dlg.FileName))
    using(var image=Image.FromStream(stream)){
     if(image.Width>4096||image.Height>4096)throw new InvalidDataException("Drawing must not exceed 4096 pixels per side.");
-    cabinet.SetCustomImage(new Bitmap(image));cabinetArt.SelectedIndex=4;
+    cabinet.SetCustomImage(new Bitmap(image));cabinetArt.SelectedIndex=5;
     artworkHint.Text="Custom image: uses the F1 hotspot layout; check accuracy before editing.";
     artworkHint.ForeColor=Color.DarkOrange;
    }
