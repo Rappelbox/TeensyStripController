@@ -438,22 +438,46 @@ public sealed class CabinetDesigner : Form {
  }
 
  void OpenXml(){
-  using(var dlg=new OpenFileDialog{Filter="DOF cabinet XML|*.xml",Title="Open existing cabinet.xml"}){
+  using(var dlg=new OpenFileDialog{Filter="DOF cabinet XML|*.xml",Title="Open existing cabinet.xml",InitialDirectory=PortableStorage.Cabinets}){
    if(dlg.ShowDialog()!=DialogResult.OK)return;
-   var d=new XmlDocument{XmlResolver=null};d.Load(dlg.FileName);
-   if(d.DocumentElement==null||d.DocumentElement.LocalName!="Cabinet")throw new InvalidDataException("Not a cabinet.xml.");
-   source=d;sourcePath=dlg.FileName;
-   var n=d.DocumentElement.SelectSingleNode("*[local-name()='Name']");if(n!=null)cabName.Text=n.InnerText;
-   var ct=d.DocumentElement.SelectNodes("*[local-name()='OutputControllers']/*[local-name()='TeensyStripController']");
-   loading=true;
-   try{
-    controllerChoice.Items.Clear();
-    foreach(XmlNode node in ct){var nn=node.SelectSingleNode("*[local-name()='Name']");if(nn!=null&&!String.IsNullOrWhiteSpace(nn.InnerText))controllerChoice.Items.Add(nn.InnerText);}
-    if(controllerChoice.Items.Count==0)controllerChoice.Items.Add(ControllerName);
-    controllerChoice.SelectedIndex=0;
-   }finally{loading=false;}
-   LoadExistingController();
-   MessageBox.Show(this,"Loaded cabinet.xml. You can edit the selected Teensy controller, including existing LED toys. Other controllers and toys are preserved.","Import");
+   LoadXmlFromPath(dlg.FileName);
+  }
+ }
+ public void LoadXmlFromPath(string path){
+  if(String.IsNullOrWhiteSpace(path)||!File.Exists(path))throw new FileNotFoundException("DOF cabinet.xml not found.",path);
+  var d=new XmlDocument{XmlResolver=null};d.Load(path);
+  if(d.DocumentElement==null||d.DocumentElement.LocalName!="Cabinet")throw new InvalidDataException("This is not a DOF cabinet.xml.");
+  var controllerList=d.DocumentElement.SelectNodes("*[local-name()='OutputControllers']/*[local-name()='TeensyStripController']");
+  if(controllerList==null||controllerList.Count==0)
+   throw new InvalidDataException("No TeensyStripController found. Add one using the new-configuration assistant.");
+  // Validate source before replacing any existing working editor state.
+  string previous=sourcePath;
+  source=d;sourcePath=path;
+  var n=d.DocumentElement.SelectSingleNode("*[local-name()='Name']");if(n!=null)cabName.Text=n.InnerText;
+  loading=true;
+  try{
+   controllerChoice.Items.Clear();
+   foreach(XmlNode node in controllerList){
+    var nn=node.SelectSingleNode("*[local-name()='Name']");
+    if(nn!=null&&!String.IsNullOrWhiteSpace(nn.InnerText))controllerChoice.Items.Add(nn.InnerText);
+   }
+   if(controllerChoice.Items.Count==0)controllerChoice.Items.Add(ControllerName);
+   controllerChoice.SelectedIndex=0;
+  }finally{loading=false;}
+  LoadExistingController();
+  Text="GGS | Cabinet Configurator – "+Path.GetFileName(path);
+ }
+ public void PrepareWizardTask(CabinetWizardAction action){
+  switch(action){
+   case CabinetWizardAction.Matrix:
+    loading=true;
+    try{matrixSegments.Value=3;port1Mode.SelectedIndex=1;}finally{loading=false;}
+    ApplyMatrixPreset();SelectPort(0);break;
+   case CabinetWizardAction.Strips:SelectPort(3);break;
+   case CabinetWizardAction.Rings:SelectPort(5);break;
+   case CabinetWizardAction.PortTest:SelectPort(0);break;
+   case CabinetWizardAction.ReviewExport:SelectPort(0);break;
+   default:SelectPort(0);break;
   }
  }
  void LoadExistingController(){
@@ -643,7 +667,7 @@ public sealed class CabinetDesigner : Form {
   try{if(tester!=null){tester.Dispose();tester=null;}}
   finally{RestoreStudio();}
  }
- void ExportStudioProfile(){
+ public Port[] BuildStudioPorts(){
   ApplyInputs();ValidateAll();
   var config=new Port[10];
   for(int i=0;i<10;i++){
@@ -657,7 +681,11 @@ public sealed class CabinetDesigner : Form {
     Zigzag=p.Arrangement.Contains("Alternate")};
   }
   Studio.Validate(config);
-  using(var dlg=new SaveFileDialog{Filter="Strip Studio profile|*.xml",FileName="profile-cabinet.xml"}){
+  return config;
+ }
+ void ExportStudioProfile(){
+  var config=BuildStudioPorts();
+  using(var dlg=new SaveFileDialog{Filter="Strip Studio profile|*.xml",InitialDirectory=PortableStorage.Profiles,FileName="profile-cabinet.xml"}){
    if(dlg.ShowDialog()!=DialogResult.OK)return;
    using(var fs=File.Create(dlg.FileName))new System.Xml.Serialization.XmlSerializer(typeof(Port[])).Serialize(fs,config);
   }
