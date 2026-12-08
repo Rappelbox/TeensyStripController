@@ -42,6 +42,7 @@ public sealed class CabinetDesigner : Form {
  readonly Label chosen=new Label(),info=new Label(),matrixSummary=new Label();
  XmlDocument source;
  string sourcePath;
+ public bool HasImportedTeensyController {get;private set;}
  readonly List<string>[] importedToyNames=Enumerable.Range(0,10).Select(i=>new List<string>()).ToArray();
  string selectedController=ControllerName;
  int selected;
@@ -448,8 +449,9 @@ public sealed class CabinetDesigner : Form {
   var d=new XmlDocument{XmlResolver=null};d.Load(path);
   if(d.DocumentElement==null||d.DocumentElement.LocalName!="Cabinet")throw new InvalidDataException("This is not a DOF cabinet.xml.");
   var controllerList=d.DocumentElement.SelectNodes("*[local-name()='OutputControllers']/*[local-name()='TeensyStripController']");
-  if(controllerList==null||controllerList.Count==0)
-   throw new InvalidDataException("No TeensyStripController found. Add one using the new-configuration assistant.");
+  HasImportedTeensyController=controllerList!=null&&controllerList.Count>0;
+  // A real DOF cabinet may contain other controllers and no Teensy yet.
+  // Import it intact and allow this configurator to add a new Teensy output.
   // Validate source before replacing any existing working editor state.
   string previous=sourcePath;
   source=d;sourcePath=path;
@@ -569,7 +571,7 @@ public sealed class CabinetDesigner : Form {
  void ExportXml(){
   ApplyInputs();ValidateAll();
   var doc=Generate();
-  using(var dlg=new SaveFileDialog{Filter="DOF cabinet XML|*.xml",FileName="cabinet.xml",Title="Export DOF cabinet XML"}){
+  using(var dlg=new SaveFileDialog{Filter="DOF cabinet XML|*.xml",FileName="cabinet.xml",InitialDirectory=PortableStorage.Cabinets,Title="Export DOF cabinet XML"}){
    if(!String.IsNullOrWhiteSpace(sourcePath))dlg.FileName=sourcePath;
    if(dlg.ShowDialog()!=DialogResult.OK)return;
    if(File.Exists(dlg.FileName)){
