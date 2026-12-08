@@ -198,7 +198,9 @@ public sealed class CabinetDesigner : Form {
  }
  void SelectPort(int index){
   if(index<0||index>=10)return;
-  ApplyInputs();selected=index;cabinet.Selected=index;LoadInputs();
+  ApplyInputs();
+  if(tester!=null)StopHardwareTest();
+  selected=index;cabinet.Selected=index;LoadInputs();
   loading=true;try{portPicker.SelectedIndex=index;}finally{loading=false;}
   cabinet.Invalidate();
   // Focus the most relevant editable field and scroll it into view automatically.
@@ -601,6 +603,12 @@ public sealed class CabinetDesigner : Form {
   var p=ports[selected];
   int stride=Math.Max(1,ports.Max(x=>x.Count));
   int[] walk=null;
+  if(selected>=3&&selected!=5){
+   // For linear strips use the exact DOF LedStripArrangementEnum transform;
+   // height 1 means LeftRight/RightLeft select physical direction.
+   walk=new int[p.Count];
+   for(int x=0;x<p.Count;x++)walk[x]=DofLedMapping.LedNumber(p.Count,1,x,0,p.Arrangement);
+  }
   if(selected<3){
    // Test the user-selected physical output, but navigate it in the displayed
    // global DOF matrix order. A non-contiguous port/arrangement is rejected.
