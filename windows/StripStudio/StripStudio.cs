@@ -172,7 +172,12 @@ class Studio:Form {
    using(var designer=new CabinetDesigner(CabinetReleasePort,CabinetRestorePort,delegate{return link.Online?com.Text:null;})){
     if(action==CabinetWizardAction.ImportCabinet){
      designer.LoadXmlFromPath(path);
-     try{
+     if(!designer.HasImportedTeensyController){
+      MessageBox.Show(this,
+       "The existing cabinet.xml is loaded, but no TeensyStripController was found. "+
+       "You can add your Teensy Control Box in the Cabinet Configurator without losing the other DOF devices.",
+       "DOF import",MessageBoxButtons.OK,MessageBoxIcon.Information);
+     }else try{
       var imported=designer.BuildStudioPorts();
       if(MessageBox.Show(this,
         "The DOF cabinet.xml has been imported into the editor.\n\n"+
