@@ -95,7 +95,7 @@ jobs:
           Set-Location 'windows/StripStudio'
           $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           if (!(Test-Path $compiler)) { $compiler = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
-          & $compiler /nologo /target:exe /out:firmware-compat-smoke.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:StripStudio-0.2.2.exe tests/FirmwareCompatibilitySmoke.cs
+          & $compiler /nologo /target:exe /out:firmware-compat-smoke.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:StripStudio-0.2.2.exe ".\tests\FirmwareCompatibilitySmoke.cs"
           if ($LASTEXITCODE -ne 0) { throw 'Firmware compatibility test compilation failed.' }
           & .\firmware-compat-smoke.exe
           if ($LASTEXITCODE -ne 0) { throw "Firmware compatibility regression failed: $LASTEXITCODE" }
