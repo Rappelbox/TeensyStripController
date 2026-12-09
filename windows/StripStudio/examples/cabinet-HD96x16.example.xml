@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Cabinet>
+  <Name>VPIN - HD 96x16 Example</Name>
+  <OutputControllers>
+    <TeensyStripController>
+      <Name>GGS Teensy Controller</Name>
+      <ComPortName>COM3</ComPortName>
+      <ComPortBaudRate>115200</ComPortBaudRate>
+      <NumberOfLedsStrip1>512</NumberOfLedsStrip1>
+      <NumberOfLedsStrip2>512</NumberOfLedsStrip2>
+      <NumberOfLedsStrip3>512</NumberOfLedsStrip3>
+      <NumberOfLedsStrip4>0</NumberOfLedsStrip4>
+      <NumberOfLedsStrip5>0</NumberOfLedsStrip5>
+      <NumberOfLedsStrip6>0</NumberOfLedsStrip6>
+      <NumberOfLedsStrip7>0</NumberOfLedsStrip7>
+      <NumberOfLedsStrip8>0</NumberOfLedsStrip8>
+      <NumberOfLedsStrip9>0</NumberOfLedsStrip9>
+      <NumberOfLedsStrip10>0</NumberOfLedsStrip10>
+    </TeensyStripController>
+  </OutputControllers>
+  <Toys>
+    <!-- ONE logical 96x16 DOF matrix; physical Teensy ports 1-3 are consecutive segments. -->
+    <LedStrip>
+      <Name>GGS Port 1 - Matrix 96x16</Name>
+      <Width>96</Width>
+      <Height>16</Height>
+      <LedStripArrangement>TopDownAlternateLeftRight</LedStripArrangement>
+      <ColorOrder>GRB</ColorOrder>
+      <FirstLedNumber>1</FirstLedNumber>
+      <OutputControllerName>GGS Teensy Controller</OutputControllerName>
+    </LedStrip>
+  </Toys>
+  <Colors />
+  <Curves />
+  <AutoConfigEnabled>true</AutoConfigEnabled>
+</Cabinet>
