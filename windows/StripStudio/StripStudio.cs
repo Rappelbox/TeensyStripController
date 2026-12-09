@@ -34,13 +34,17 @@ public class Port {
 }
 class Link : IDisposable {
  SerialPort p;
+ public TeensyFirmware Firmware {get;private set;}
  public bool Online {get{return p!=null;}}
- public void Connect(string name,int length){
+ public void Connect(string name,int length,int highestOutput=0){
   try{
-   p=new SerialPort(name,115200){ReadTimeout=600,WriteTimeout=800,DtrEnable=true,Handshake=Handshake.None};p.Open();p.DiscardInBuffer();
-   byte[] v=Command(new byte[]{86},2);if(v[0]!=1||v[1]!=5)throw new IOException("Expected firmware 1.5. Received "+v[0]+"."+v[1]);
-   byte[] m=Command(new byte[]{77},2);int max=m[0]*256+m[1];if(max!=512)throw new IOException("Expected a 512-LED firmware limit.");
-   Command(new byte[]{76,m[0],m[1]},0);Black();Command(new byte[]{76,(byte)(length>>8),(byte)(length&255)},0);Black();
+   p=new SerialPort(name,115200){ReadTimeout=1200,WriteTimeout=1800,DtrEnable=true,Handshake=Handshake.None};p.Open();p.DiscardInBuffer();
+   byte[] v=Command(new byte[]{86},2);
+   byte[] m=Command(new byte[]{77},2);
+   Firmware=TeensyFirmware.FromWire(v[0],v[1],m[0]*256+m[1]);
+   Firmware.Validate(length,highestOutput);
+   Command(new byte[]{76,(byte)(length>>8),(byte)(length&255)},0);
+   Black();
   }catch{Dispose();throw;}
  }
  byte[] Command(byte[] b,int count){
@@ -50,7 +54,7 @@ class Link : IDisposable {
  }
  public void Show(byte[] packet){Command(packet,0);Command(new byte[]{79},0);}
  public void Black(){Command(new byte[]{67},0);Command(new byte[]{79},0);}
- public void Dispose(){var old=p;p=null;if(old!=null)old.Dispose();}
+ public void Dispose(){var old=p;p=null;Firmware=null;if(old!=null)old.Dispose();}
 }
 class Preview:Control {
  public Bitmap Frame;public Preview(){DoubleBuffered=true;BackColor=Color.FromArgb(18,23,30);Dock=DockStyle.Fill;}
@@ -81,7 +85,7 @@ class Studio:Form {
   Check(p!=null&&p.Length==10,"A profile must contain ten ports.");
   var targets=new Dictionary<string,HashSet<int>>();var kinds=new Dictionary<string,string>();
   for(int i=0;i<p.Length;i++){Port a=p[i];Check(a!=null&&a.Number==i+1,"Invalid port number.");if(a.Mode=="Off")continue;
-   Check(a.Mode=="Matrix"||a.Mode=="Strip","Unknown port type.");Check(a.Count>=1&&a.Count<=512,"LED count must be 1 to 512.");
+   Check(a.Mode=="Matrix"||a.Mode=="Strip","Unknown port type.");Check(a.Count>=1&&a.Count<=1100,"LED count must be 1 to 1100 (Firmware 1.4); Firmware 1.5 is limited to 512.");
    Check(Orders.Contains(a.Order)&&!String.IsNullOrWhiteSpace(a.Target),"Choose an RGB order and enter a target name.");
    Check(new[]{"Top left","Top right","Bottom left","Bottom right"}.Contains(a.Start),"Choose a start corner.");
    Check(a.Scan=="Rows"||a.Scan=="Columns","Choose a scan direction.");
@@ -107,7 +111,7 @@ class Studio:Form {
  void Field(string name,bool read){grid.Columns.Add(new DataGridViewTextBoxColumn{Name=name,HeaderText=name,DataPropertyName=name,ReadOnly=read});}
  public Studio(){
   PortableStorage.Initialize();
-  Text="GGS | Teensy Strip Studio 0.2.1";Width=1190;Height=690;MinimumSize=new Size(850,580);Font=new Font("Segoe UI",9);
+  Text="GGS | Teensy Strip Studio 0.2.2";Width=1190;Height=690;MinimumSize=new Size(850,580);Font=new Font("Segoe UI",9);
   var outer=new TableLayoutPanel{Dock=DockStyle.Fill,RowCount=3,ColumnCount=1};Controls.Add(outer);
   outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));outer.RowStyles.Add(new RowStyle(SizeType.Percent,100));outer.RowStyles.Add(new RowStyle(SizeType.AutoSize));
   var top=Bar();outer.Controls.Add(top,0,0);LabelAt(top,"USB serial");Combo(top,com,new string[0],95);Btn(top,"Refresh",RefreshPorts);conn=Btn(top,"Connect",Connect);
@@ -154,9 +158,10 @@ class Studio:Form {
   ports=Port.Default();string notice="Offline preview";try{if(File.Exists(ProfilePath)){var saved=Read(ProfilePath);Validate(saved);ports=saved;}}catch(Exception e){notice="Default layout loaded: "+e.Message;}
   effectCatalog=new EffectCatalog(AppDomain.CurrentDomain.BaseDirectory);RefreshEffects();
   Bind();RefreshPorts();status.Text=notice;timeBeginPeriod(1);Application.Idle+=OnIdle;
+  // Shown guarantees a created visible handle; no BeginInvoke on a handle-less Form.
   Shown+=(sender,args)=>{
-   if(CabinetWizardPreferences.Read().ShowAtStartup)
-    BeginInvoke(new Action(OpenCabinetWizard));
+   if(CabinetWizardPreferences.Read().ShowAtStartup&&!IsDisposed&&!Disposing)
+    OpenCabinetWizard();
   };
   FormClosing+=(s,e)=>{Application.Idle-=OnIdle;try{Disconnect();}catch{}finally{timeEndPeriod(1);if(media!=null)media.Dispose();}};
  }
@@ -247,7 +252,16 @@ class Studio:Form {
   int length=stride*lastPort;packet=new byte[5+3*length];packet[0]=82;packet[3]=(byte)(length>>8);packet[4]=(byte)length;
   offsets=new int[10][];foreach(var p in group){var arr=new int[p.Count];for(int j=0;j<arr.Length;j++){int xy=strip?(p.Start.EndsWith("right")?p.Count-1-j:j):p.Pixel(j);arr[j]=(xy>>16)*w+(xy&65535);}offsets[p.Number-1]=arr;}
  }
- void Connect(){if(link.Online){Disconnect();return;}Check(com.Text.Length>0,"Select a COM port.");Stop();link.Connect(com.Text,stride);conn.Text="Disconnect";status.Text="Connected to "+com.Text+" | firmware 1.5";}
+ void Connect(){
+  if(link.Online){Disconnect();return;}
+  Check(com.Text.Length>0,"Select a COM port.");
+  Stop();
+  // Validate reported maximum LED count and usable output count before any LED frame.
+  int highest=ports.Where(p=>p.Mode!="Off").Max(p=>p.Number);
+  link.Connect(com.Text,stride,highest);
+  conn.Text="Disconnect";
+  status.Text="Connected to "+com.Text+" | "+link.Firmware.Display;
+ }
  void Disconnect(){try{Stop();}finally{link.Dispose();conn.Text="Connect";}}
  bool CabinetReleasePort(){
   bool connected=link.Online;

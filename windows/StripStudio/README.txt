@@ -52,3 +52,5 @@ Columns. Set Start to the corner containing white. Apply & save, reconnect.
 Axis test moves one dot on every panel: Horizontal = left to right,
 Vertical = top to bottom. Motion also controls Chase and Wave. Wiring
 test and Running test deliberately walk the cable in physical LED order.
+
+Version 0.2.2: Firmware 1.4 (8 ports / reported max 1100) and Firmware 1.5 (10 ports / 512) are auto-detected over USB. Cabinet Configurator has a separate firmware selection for offline XML editing. Fixed pre-show BeginInvoke exception in port selection.

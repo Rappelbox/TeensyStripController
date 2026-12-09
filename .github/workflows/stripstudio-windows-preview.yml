@@ -1,4 +1,4 @@
-name: Build and release Strip Studio 0.2.1 preview
+name: Build and release Strip Studio 0.2.2 preview
 
 on:
   push:
@@ -29,15 +29,15 @@ jobs:
           $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           if (!(Test-Path $compiler)) { $compiler = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
           if (!(Test-Path $compiler)) { throw "Windows .NET Framework 4 compiler not found." }
-          & $compiler /nologo /target:winexe /optimize+ /platform:anycpu /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /out:StripStudio-0.2.1.exe StripStudio.cs EffectEngine.cs CabinetDesigner.cs CabinetHardwareTest.cs CabinetArtworkView.cs CabinetTechnicalDrawing.cs DofLedMapping.cs PortableStorage.cs CabinetSetupWizard.cs
+          & $compiler /nologo /target:winexe /optimize+ /platform:anycpu /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /out:StripStudio-0.2.2.exe StripStudio.cs EffectEngine.cs CabinetDesigner.cs CabinetHardwareTest.cs CabinetArtworkView.cs CabinetTechnicalDrawing.cs TeensyFirmware.cs DofLedMapping.cs PortableStorage.cs CabinetSetupWizard.cs
           if ($LASTEXITCODE -ne 0) { throw "C# compilation failed ($LASTEXITCODE)." }
-          if (!(Test-Path 'StripStudio-0.2.1.exe')) { throw 'Expected EXE is missing.' }
+          if (!(Test-Path 'StripStudio-0.2.2.exe')) { throw 'Expected EXE is missing.' }
 
       - name: Verify generated PE image and example DOF matrix mapping
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = 'windows/StripStudio/StripStudio-0.2.1.exe'
+          $exe = 'windows/StripStudio/StripStudio-0.2.2.exe'
           $bytes = [IO.File]::ReadAllBytes($exe)
           if ($bytes.Length -lt 10000 -or $bytes[0] -ne 77 -or $bytes[1] -ne 90) { throw 'Invalid Windows PE executable.' }
           [xml]$xml = Get-Content 'windows/StripStudio/examples/cabinet-HD96x16.example.xml' -Raw
@@ -82,19 +82,32 @@ jobs:
           $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
           if (!(Test-Path $compiler)) { $compiler = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
           Set-Location 'windows/StripStudio'
-          & $compiler /nologo /target:exe /out:fallback-smoke.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:StripStudio-0.2.1.exe fallback-smoke.cs
+          & $compiler /nologo /target:exe /out:fallback-smoke.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:StripStudio-0.2.2.exe fallback-smoke.cs
           if ($LASTEXITCODE -ne 0) { throw 'Fallback smoke test compilation failed.' }
           & .\fallback-smoke.exe
           if ($LASTEXITCODE -ne 0) { throw "Fallback smoke test failed: $LASTEXITCODE" }
           Remove-Item fallback-smoke.exe, fallback-smoke.cs
 
+      - name: Smoke test firmware 1.4 / 1.5 and pre-show selection without BeginInvoke
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-Location 'windows/StripStudio'
+          $compiler = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          if (!(Test-Path $compiler)) { $compiler = "$env:WINDIR\Microsoft.NET\Framework\v4.0.30319\csc.exe" }
+          & $compiler /nologo /target:exe /out:firmware-compat-smoke.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Xml.dll /r:StripStudio-0.2.2.exe tests/FirmwareCompatibilitySmoke.cs
+          if ($LASTEXITCODE -ne 0) { throw 'Firmware compatibility test compilation failed.' }
+          & .\firmware-compat-smoke.exe
+          if ($LASTEXITCODE -ne 0) { throw "Firmware compatibility regression failed: $LASTEXITCODE" }
+          Remove-Item firmware-compat-smoke.exe
+
       - name: Assemble portable ZIP
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $dest = 'dist/StripStudio-0.2.1-preview'
+          $dest = 'dist/StripStudio-0.2.2-preview'
           New-Item -ItemType Directory -Force "$dest/Settings","$dest/Configurations/Profiles","$dest/Configurations/Cabinets","$dest/Assets/Cabinets","$dest/Effects","$dest/Examples" | Out-Null
-          Copy-Item windows/StripStudio/StripStudio-0.2.1.exe "$dest/"
+          Copy-Item windows/StripStudio/StripStudio-0.2.2.exe "$dest/"
           Copy-Item windows/StripStudio/README.txt "$dest/"
           Copy-Item windows/StripStudio/CABINET_DESIGNER.md "$dest/"
           Copy-Item windows/StripStudio/examples/cabinet-HD96x16.example.xml "$dest/Examples/"
@@ -118,8 +131,8 @@ jobs:
           }
           Write-Host 'OK_F1_F3_4_ORIGINAL_PNG_SHA256_MATCH'
           @'
-          GGS Teensy Strip Studio 0.2.1 - Windows portable preview
-          Unzip into any writable folder and launch StripStudio-0.2.1.exe.
+          GGS Teensy Strip Studio 0.2.2 - Windows portable preview
+          Unzip into any writable folder and launch StripStudio-0.2.2.exe.
           No installer required. Windows 10/11 with .NET Framework 4.x.
           Settings and profiles are stored inside the extracted application folder.
 
@@ -129,14 +142,14 @@ jobs:
 
           This is a preliminary development release: DOF and hardware tests pending.
           '@ | Set-Content "$dest/PORTABLE_README.txt" -Encoding UTF8
-          Compress-Archive -Path "$dest/*" -DestinationPath 'dist/StripStudio-0.2.1-preview-win10-win11.zip' -Force
-          $hash = (Get-FileHash 'dist/StripStudio-0.2.1-preview-win10-win11.zip' -Algorithm SHA256).Hash
+          Compress-Archive -Path "$dest/*" -DestinationPath 'dist/StripStudio-0.2.2-preview-win10-win11.zip' -Force
+          $hash = (Get-FileHash 'dist/StripStudio-0.2.2-preview-win10-win11.zip' -Algorithm SHA256).Hash
           "SHA256: $hash" | Set-Content 'dist/SHA256.txt'
 
       - name: Publish CI artifact
         uses: actions/upload-artifact@v4
         with:
-          name: StripStudio-0.2.1-preview-Windows
+          name: StripStudio-0.2.2-preview-Windows
           path: |
             dist/*.zip
             dist/SHA256.txt
@@ -150,7 +163,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $sha = $env:GITHUB_SHA.Substring(0,8)
-          $tag = "stripstudio-v0.2.1-preview-$sha"
-          $notes = "Portable Windows 10/11 preview built from feature branch at commit $env:GITHUB_SHA. Includes setup assistant, DOF cabinet import/export and 10-port tester. Preview only: hardware and DOF runtime verification outstanding. Includes built-in technical fallback and four verified original F1/F3 PNGs in the portable ZIP."
-          gh release create $tag 'dist/StripStudio-0.2.1-preview-win10-win11.zip' 'dist/SHA256.txt' --target "$env:GITHUB_SHA" --title "Teensy Strip Studio 0.2.1 Preview ($sha)" --notes "$notes" --prerelease
+          $tag = "stripstudio-v0.2.2-preview-$sha"
+          $notes = "Portable Windows 10/11 preview built from feature branch at commit $env:GITHUB_SHA. Includes setup assistant, DOF cabinet import/export and 10-port tester. Preview only: hardware and DOF runtime verification outstanding. Supports firmware 1.4 (8 ports, up to 1100 LEDs/port) and 1.5 (10 ports, up to 512 LEDs/port). Fixed pre-show BeginInvoke failure. Includes built-in technical fallback and all four original F1/F3 PNGs."
+          gh release create $tag 'dist/StripStudio-0.2.2-preview-win10-win11.zip' 'dist/SHA256.txt' --target "$env:GITHUB_SHA" --title "Teensy Strip Studio 0.2.2 Preview ($sha)" --notes "$notes" --prerelease
           if ($LASTEXITCODE -ne 0) { throw "GitHub release creation failed ($LASTEXITCODE)." }

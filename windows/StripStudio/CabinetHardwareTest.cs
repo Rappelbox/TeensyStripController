@@ -3,7 +3,7 @@ using System.IO;
 using System.Windows.Forms;
 
 // A low-brightness, single-pixel wiring test. Opens the serial interface exclusively.
-// Uses the same Link implementation and firmware 1.5 packet protocol as Strip Studio.
+// Uses the shared V/M/L/R/O protocol for Firmware 1.4 (8 ports) and 1.5 (10 ports).
 public sealed class CabinetHardwareTest : IDisposable {
  readonly string comPort,order,leftDirection,rightDirection;
  readonly int selected,stride,count,ringCount;
@@ -23,11 +23,12 @@ public sealed class CabinetHardwareTest : IDisposable {
  }
  public void Start(){
   if(started)throw new InvalidOperationException("Hardware test already active.");
-  if(count<1||count>512||stride<1||stride>512||selected<0||selected>=10)
+  if(count<1||count>1100||stride<1||stride>1100||selected<0||selected>=10)
    throw new InvalidDataException("Invalid test configuration.");
   // Link.Connect checks firmware version, reports LED limit, and closes on errors.
-  link.Connect(comPort,stride);
-  int length=10*stride;
+  link.Connect(comPort,stride,selected+1);
+  if(count>link.Firmware.MaxLedsPerStrip)throw new InvalidDataException("LED count exceeds detected firmware capacity.");
+  int length=link.Firmware.PortCount*stride;
   packet=new byte[5+3*length];
   packet[0]=82;packet[3]=(byte)(length>>8);packet[4]=(byte)(length&255);
   frame=0;started=true;timer.Start();

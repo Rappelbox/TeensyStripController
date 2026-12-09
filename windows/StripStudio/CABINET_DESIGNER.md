@@ -226,3 +226,14 @@ On first launch the existing `profile.xml` in the old application directory is c
 - The Windows release workflow verifies the four source-image SHA256 values and fails before publishing if any image is missing or different.
 - `Start.cmd` builds `CabinetTechnicalDrawing.cs` and creates `StripStudio-0.2.1.exe`.
 - GitHub Actions compiles and smoke-tests the technical view. The complete portable archive can be unpacked in a writable Windows 10/11 folder without installation.
+
+## 0.2.2 – Firmware 1.4 compatibility and Invoke safety (2026-12-09)
+
+- Firmware 1.4 is defined by original source `DirectOutput/TeensyStripController` commit `73c4f13`: **8 physical ports** and `MaxLedsPerStrip=1100`. The popular assumption of 500 LEDs per strip is incorrect for the upstream 1.4 release. Firmware 1.5 on this branch uses **10 ports** and **512 LEDs per output**.
+- Both firmwares provide `V` (two version bytes + A), `M` (16-bit max LED count + A), `L` (set length + A), `R` (RGB data + A), `O` (show + A), and `C` (clear + A). The application auto-detects the actual capabilities over USB and checks the highest enabled output and longest strip before sending data.
+- The Cabinet Configurator offers explicit **Firmware 1.4 / 1.5** selection when editing XML without attached hardware. For Firmware 1.4 it exports only port definitions 1–8 and prohibits active physical outputs 9–10. An imported configuration is not silently truncated when the mode changes.
+- Firmware 1.4's startup LED test and configured startup length differ from those in 1.5. The Windows application does not replace the firmware's startup animation. Hardware tests use the shared command protocol with the detected number of physical outputs and reported per-port capacity.
+- Fixed a Windows Forms `BeginInvoke` race: `CabinetDesigner.SelectPort()` can run from a setup wizard **before** the Form's Win32 handle exists. Focus is now deferred until `Shown` with `IsHandleCreated`, `Visible` and disposal checks, without calling `BeginInvoke` on an uncreated/disposed form. The Studio's startup assistant also opens directly from `Shown`.
+- GitHub Actions smoke tests verify 1.4/1.5 capability decoding, invalid firmware rejection, port and LED limits and wizard-triggered pre-show selection.
+
+**Real Teensy 1.4 and 1.5 hardware tests remain necessary**, particularly connection after power-up and the installed LED wiring. Four original F1/F3 graphics and the image-independent clickable technical fallback remain in the portable ZIP.

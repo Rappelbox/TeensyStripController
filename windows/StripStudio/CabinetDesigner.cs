@@ -22,7 +22,9 @@ public sealed class CabinetDesigner : Form {
  }
  readonly PortConfig[] ports=new PortConfig[10];
  readonly CabinetArtworkView cabinet=new CabinetArtworkView();
- readonly ComboBox cabinetArt=new ComboBox(),portPicker=new ComboBox();
+ readonly ComboBox cabinetArt=new ComboBox(),portPicker=new ComboBox(),firmwareMode=new ComboBox();
+ readonly Label firmwareDescription=new Label();
+ int pendingFocusPort=-1;
  readonly Label artworkHint=new Label();
  readonly TableLayoutPanel artworkArea=new TableLayoutPanel();
  readonly Panel editorScroll=new Panel();
@@ -94,6 +96,12 @@ public sealed class CabinetDesigner : Form {
   Label(settings,"7 Backbox   |   8 Undercab   |   9–10 Reserved");
   Label(settings,"Cabinet name");cabName.Width=270;cabName.Text="My Virtual Pinball";settings.Controls.Add(cabName);
   Label(settings,"Teensy COM port (DOF)");comPort.Width=125;comPort.Text="COM3";settings.Controls.Add(comPort);
+  Label(settings,"Firmware / hardware layout");
+  SetupCombo(firmwareMode,new[]{"Firmware 1.5  |  10 ports  |  512 LEDs/port","Firmware 1.4  |  8 ports  |  1100 LEDs/port"},480);
+  settings.Controls.Add(firmwareMode);
+  firmwareDescription.AutoSize=true;firmwareDescription.MaximumSize=new Size(540,0);
+  firmwareDescription.ForeColor=Color.DarkSlateGray;settings.Controls.Add(firmwareDescription);
+  firmwareMode.SelectedIndexChanged+=(s,e)=>UpdateFirmwareMode();
   // Legacy CAD styling remains available for external custom drawings.
   SetupCombo(drawingStyle,new[]{"Technical shaded","Technical wireframe","Technical high contrast"},260);
   drawingStyle.SelectedIndexChanged+=(s,e)=>{cabinet.Style=drawingStyle.SelectedIndex;cabinet.Invalidate();};
@@ -106,7 +114,7 @@ public sealed class CabinetDesigner : Form {
   SetupNum(matrixSegments,1,3,95);matrixSegments.Value=3;settings.Controls.Add(matrixSegments);
   matrixSummary.AutoSize=true;matrixSummary.MaximumSize=new Size(540,0);matrixSummary.ForeColor=Color.DarkBlue;
   settings.Controls.Add(matrixSummary);
-  Label(settings,"LED count (0 = unused)");SetupNum(leds,0,512,80);settings.Controls.Add(leds);
+  Label(settings,"LED count (0 = unused)");SetupNum(leds,0,1100,90);settings.Controls.Add(leds);
   Label(settings,"Matrix width (LEDs)");SetupNum(width,1,512,80);settings.Controls.Add(width);
   Label(settings,"Matrix height (LEDs)");SetupNum(height,1,512,80);settings.Controls.Add(height);
   Label(settings,"RGB channel sequence");SetupCombo(order,Orders,155);settings.Controls.Add(order);
@@ -118,7 +126,7 @@ public sealed class CabinetDesigner : Form {
   ringEnabled.Text="Enable speaker rings";ringEnabled.AutoSize=true;ringSettings.Controls.Add(ringEnabled);
   Label(ringSettings,"Wiring");SetupCombo(ringWiring,new[]{"Serial (one after the other)","Parallel (same data)"},260);ringSettings.Controls.Add(ringWiring);
   Label(ringSettings,"LEDs per identical ring");SetupCombo(ringPreset,new[]{"48","57","60","Custom"},110);ringSettings.Controls.Add(ringPreset);
-  SetupNum(ringCount,1,256,80);ringSettings.Controls.Add(ringCount);
+  SetupNum(ringCount,1,1100,95);ringSettings.Controls.Add(ringCount);
   Label(ringSettings,"Left ring direction");SetupCombo(ringLeft,new[]{"Forward","Reverse"},125);ringSettings.Controls.Add(ringLeft);
   Label(ringSettings,"Right ring direction");SetupCombo(ringRight,new[]{"Forward","Reverse"},125);ringSettings.Controls.Add(ringRight);
   ringHelp.AutoSize=true;ringHelp.MaximumSize=new Size(540,0);ringHelp.ForeColor=Color.Maroon;ringSettings.Controls.Add(ringHelp);
@@ -134,12 +142,14 @@ public sealed class CabinetDesigner : Form {
   AddButton(bar,"Test RGB order",delegate{StartHardwareTest(true);});
   AddButton(bar,"Stop LED test",StopHardwareTest);
   AddButton(bar,"Validate",delegate{ApplyInputs();ValidateAll();MessageBox.Show(this,"Configuration valid. Save or merge your DOF cabinet.xml.","Validation");});
-  FormClosing+=(s,e)=>{StopHardwareTest();cabinet.ClearCustomImage();};
+  FormClosing+=(s,e)=>{pendingFocusPort=-1;StopHardwareTest();cabinet.ClearCustomImage();};
+  Shown+=(s,e)=>FocusSelectedPortIfReady();
   cabinet.Selected=0;
   selected=0;LoadInputs();
   // Scale all text, input sizes and buttons approximately 200% against the original 9pt UI.
   ScaleEditor(root);
   DetectMatrixPreset();
+  UpdateFirmwareMode();
   var active=activeStudioPort==null?null:activeStudioPort();
   if(!String.IsNullOrWhiteSpace(active))comPort.Text=active;
   ringEnabled.CheckedChanged+=(s,e)=>ApplyInputs();
@@ -204,6 +214,25 @@ public sealed class CabinetDesigner : Form {
    artworkHint.ForeColor=Color.DarkRed;
   }
  }
+ TeensyFirmware FirmwareProfile {get{return firmwareMode.SelectedIndex==1?TeensyFirmware.Standard14:TeensyFirmware.Standard15;}}
+ void UpdateFirmwareMode(){
+  if(firmwareMode.SelectedIndex<0)return;
+  var fw=FirmwareProfile;
+  firmwareDescription.Text=fw.Display+(fw.PortCount==8?" | Physical ports 9 and 10 cannot be used.":"");
+  // Keep imported data untouched. Invalid configurations are reported at validate/export.
+  leds.Maximum=Math.Max(fw.MaxLedsPerStrip,Math.Max(leds.Value,ports[selected].Count));
+  ringCount.Maximum=Math.Max(fw.MaxLedsPerStrip,Math.Max(ringCount.Value,ports[5].RingCount));
+  if(!loading)LoadInputs();
+ }
+ void FocusSelectedPortIfReady(){
+  if(pendingFocusPort<0||pendingFocusPort!=selected||IsDisposed||Disposing||
+     !IsHandleCreated||!Visible)return;
+  Control input=selected==5?(Control)ringCount:(Control)leds;
+  if(input.IsDisposed||!input.Visible||!input.CanFocus)return;
+  input.Focus();
+  editorScroll.ScrollControlIntoView(input);
+  pendingFocusPort=-1;
+ }
  void SelectPort(int index){
   if(index<0||index>=10)return;
   ApplyInputs();
@@ -212,20 +241,18 @@ public sealed class CabinetDesigner : Form {
   loading=true;try{portPicker.SelectedIndex=index;}finally{loading=false;}
   cabinet.Invalidate();
   // Focus the most relevant editable field and scroll it into view automatically.
-  BeginInvoke(new Action(delegate{
-   Control input=selected==5?(Control)ringCount:(Control)leds;
-   if(!input.IsDisposed&&input.Visible&&input.CanFocus){
-    input.Focus();
-    editorScroll.ScrollControlIntoView(input);
-   }
-  }));
+  // This method may run from a setup wizard before ShowDialog creates the handle.
+  // Never BeginInvoke on a handle-less or disposing form.
+  pendingFocusPort=index;
+  FocusSelectedPortIfReady();
  }
  void LoadInputs(){
   loading=true;
   try{
    var p=ports[selected];chosen.Text="PORT "+(selected+1)+"  |  "+Names[selected];
    if(portPicker.SelectedIndex!=selected)portPicker.SelectedIndex=selected;
-   leds.Value=Math.Max(0,Math.Min(512,p.Count));
+   leds.Maximum=Math.Max(FirmwareProfile.MaxLedsPerStrip,Math.Max(leds.Value,p.Count));
+   leds.Value=Math.Max(0,Math.Min(1100,p.Count));
    width.Value=Math.Max(1,Math.Min(512,p.Width));height.Value=Math.Max(1,Math.Min(512,p.Height));
    order.SelectedItem=p.Order;arrangement.SelectedItem=p.Arrangement;
    port1Mode.Enabled=true;
@@ -234,13 +261,13 @@ public sealed class CabinetDesigner : Form {
    width.Enabled=custom;height.Enabled=custom;
    info.Text=matrix?"One logical DOF matrix: ports 1–3 carry consecutive LED segments. For 96×16, port 1 = 1–512, port 2 = 513–1024, port 3 = 1025–1536. RGB order and matrix wiring order are shared.":
      "Strip: LED count and RGB order. Arrangement chooses physical LED 1 and travel direction.";
-   if(selected>=8)info.Text+=" These outputs are reserved until enabled.";
+   if(selected>=8)info.Text+=FirmwareProfile.PortCount==8?" Not available on firmware 1.4.":" These outputs are reserved until enabled.";
    ringPanel.Visible=selected==5;
    ringEnabled.Checked=p.Count>0;
    leds.Enabled=selected!=5&&(selected>=3||custom);
    UpdateMatrixSummary();
    ringWiring.SelectedIndex=p.ParallelRings?1:0;
-   ringCount.Value=Math.Max(1,Math.Min(256,p.RingCount));
+   ringCount.Value=Math.Max(1,Math.Min((int)ringCount.Maximum,p.RingCount));
    ringPreset.SelectedIndex=p.RingCount==48?0:p.RingCount==57?1:p.RingCount==60?2:3;
    ringLeft.SelectedItem=p.RingLeft;ringRight.SelectedItem=p.RingRight;
    ringRight.Enabled=!p.ParallelRings;
@@ -263,7 +290,7 @@ public sealed class CabinetDesigner : Form {
    p.RingCount=(int)ringCount.Value;p.ParallelRings=ringWiring.SelectedIndex==1;
    p.RingLeft=ringLeft.Text;p.RingRight=p.ParallelRings?p.RingLeft:ringRight.Text;
    p.Count=ringEnabled.Checked?p.RingCount*(p.ParallelRings?1:2):0;
-   if(p.Count>512){p.Count=0;loading=true;try{ringEnabled.Checked=false;}finally{loading=false;}info.Text="Speaker rings exceed 512 LEDs on this output. Choose a smaller ring count or parallel wiring.";}
+   if(p.Count>FirmwareProfile.MaxLedsPerStrip){p.Count=0;loading=true;try{ringEnabled.Checked=false;}finally{loading=false;}info.Text="Speaker rings exceed the selected firmware LED limit. Choose a smaller ring count or parallel wiring.";}
    loading=true;try{leds.Value=p.Count;ringRight.Enabled=!p.ParallelRings;}finally{loading=false;}
    ringHelp.Text=p.ParallelRings?"Parallel wiring has identical data on both rings; independent software direction is unavailable.":"Both rings share port 6 sequentially; reverse can be set for each ring.";
    p.Width=p.Count;p.Height=1;
@@ -325,9 +352,12 @@ public sealed class CabinetDesigner : Form {
   if(!System.Text.RegularExpressions.Regex.IsMatch(comPort.Text.Trim(),@"^COM[1-9][0-9]*$",System.Text.RegularExpressions.RegexOptions.IgnoreCase))throw new InvalidDataException("Enter a valid COM port such as COM3.");
   for(int i=0;i<10;i++){
    var p=ports[i];
-   if(p.Count<0||p.Count>512)throw new InvalidDataException("Port "+(i+1)+" LED count must be between 0 and 512.");
-   if(i==5&&p.Count>0&&p.RingCount*(p.ParallelRings?1:2)>512)
-    throw new InvalidDataException("Speaker rings exceed the maximum 512 LEDs on port 6.");
+   if(i>=FirmwareProfile.PortCount&&p.Count>0)
+   throw new InvalidDataException("Port "+(i+1)+" does not exist on firmware "+FirmwareProfile.Version+".");
+  if(p.Count<0||p.Count>FirmwareProfile.MaxLedsPerStrip)
+   throw new InvalidDataException("Port "+(i+1)+" LED count must be between 0 and "+FirmwareProfile.MaxLedsPerStrip+".");
+   if(i==5&&p.Count>0&&p.RingCount*(p.ParallelRings?1:2)>FirmwareProfile.MaxLedsPerStrip)
+    throw new InvalidDataException("Speaker rings exceed the firmware LED limit on port 6.");
    if(i<3&&p.Count>0&&p.Width*p.Height!=p.Count)
     throw new InvalidDataException("Port "+(i+1)+": width x height must equal the LED count.");
   }
@@ -400,7 +430,15 @@ public sealed class CabinetDesigner : Form {
   Put(d,controller,"ComPortBaudRate","115200");
   // DOF's source buffer is packed sequentially by configured LED counts, not by
   // the Teensy firmware's fixed 512-pixel target stride.
-  for(int i=0;i<10;i++)Put(d,controller,"NumberOfLedsStrip"+(i+1),ports[i].Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+  for(int i=0;i<FirmwareProfile.PortCount;i++)
+   Put(d,controller,"NumberOfLedsStrip"+(i+1),ports[i].Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+  if(FirmwareProfile.PortCount==8){
+   // Older DOF controller schema has exactly eight output definitions.
+   for(int i=9;i<=10;i++){
+    var stale=controller.SelectSingleNode("*[local-name()='NumberOfLedsStrip"+i+"']");
+    if(stale!=null)controller.RemoveChild(stale);
+   }
+  }
   for(int i=0;i<10;i++){
    // Backbox and Undercab are intentionally TWO separate DOF LedStrip toys on physical ports 7 and 8.
    // Their FirstLedNumber values cannot overlap, even where an external Config Tool combines the names.
@@ -504,7 +542,7 @@ public sealed class CabinetDesigner : Form {
    if(n.LocalName.StartsWith("NumberOfLedsStrip")){
     int index,count;
     if(int.TryParse(n.LocalName.Substring("NumberOfLedsStrip".Length),out index)&&index>=1&&index<=10&&int.TryParse(n.InnerText,out count))
-     ports[index-1].Count=Math.Max(0,Math.Min(512,count));
+     ports[index-1].Count=Math.Max(0,Math.Min(1100,count));
    }
   }
   int stride=Math.Max(1,ports.Max(p=>p.Count));
@@ -610,7 +648,10 @@ public sealed class CabinetDesigner : Form {
  }
  void ValidateSelectedPort(){
   var p=ports[selected];
-  if(p.Count<=0||p.Count>512)throw new InvalidDataException("Choose 1–512 LEDs for the selected output.");
+  if(selected>=FirmwareProfile.PortCount)
+   throw new InvalidDataException("Output "+(selected+1)+" does not exist on Firmware "+FirmwareProfile.Version+".");
+  if(p.Count<=0||p.Count>FirmwareProfile.MaxLedsPerStrip)
+   throw new InvalidDataException("Choose 1–"+FirmwareProfile.MaxLedsPerStrip+" LEDs for the selected output.");
   if(!Orders.Contains(p.Order))throw new InvalidDataException("Invalid RGB channel sequence.");
   if(!DofLedMapping.IsValid(p.Arrangement))throw new InvalidDataException("Invalid case-sensitive DOF LED arrangement: "+p.Arrangement);
   if(selected<3){
@@ -634,7 +675,7 @@ public sealed class CabinetDesigner : Form {
     "Strip Studio will automatically release and restore its own connection. Close external DOF or other software using the port.","LED hardware test",
     MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
   var p=ports[selected];
-  int stride=Math.Max(1,ports.Max(x=>x.Count));
+  int stride=Math.Max(1,ports.Take(FirmwareProfile.PortCount).Max(x=>x.Count));
   int[] walk=null;
   if(selected>=3&&selected!=5){
    // For linear strips use the exact DOF LedStripArrangementEnum transform;
